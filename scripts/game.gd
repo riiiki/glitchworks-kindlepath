@@ -3,6 +3,23 @@ extends Node2D
 const EnvironmentArt = preload("res://scripts/environment_art.gd")
 const CharacterArt = preload("res://scripts/character_art.gd")
 const UIArt = preload("res://scripts/ui_art.gd")
+const CutsceneArt = preload("res://scripts/cutscene_art.gd")
+
+const CUTSCENES := {
+	"intro": [
+		"Long ago, the Great Beacon blazed atop the Last Summit, and every valley below slept in its warmth.",
+		"Then the First Keeper vanished, and the flame began to fail.",
+		"One by one the beacons went dark: the Grove, the Archive, the Forge, the Marsh, and at last the Summit.",
+        "But one small Keeper still carries a lantern, and a spark of the old light follows close behind."
+	],
+	"outro": [
+		"The Great Beacon wakes, and its light climbs into the night sky.",
+		"It races down the ridge, relighting every beacon the dark had taken.",
+		"In the quiet Grove the first flame returns, and a new dawn begins.",
+        "The valley will remember the Keeper who carried the light home."
+	]
+}
+const CUTSCENE_PANEL_TIME := 6.0
 
 const PLAYER_SPEED := 250.0
 const MAX_LANTERN_ENERGY := 100.0
@@ -161,6 +178,7 @@ var secret_mote_found := false
 var mover_pos: Array[Vector2] = []
 var mover_phase := 0.0
 var mud_zones: Array[Rect2] = []
+var route_points := PackedVector2Array()
 var crate_plate := false
 var is_boss := false
 var dash_timer := 0.0
@@ -180,6 +198,12 @@ var dlg_lines: Array = []
 var dlg_index := 0
 var dlg_chars := 0.0
 var dlg_next_state := "playing"
+var tut_page := 0
+var coach_seen := {}
+var cut_kind := "intro"
+var cut_panel := 0
+var cut_t := 0.0
+var cut_chars := 0.0
 var saved_level := 0
 var saved_score := 0
 var saved_time := 0.0
@@ -232,6 +256,7 @@ func _make_buttons() -> void:
 	buttons = {
 		"start":Rect2(490,304,300,54), "levels":Rect2(490,366,300,54), "tutorial":Rect2(490,428,300,54), "settings":Rect2(490,490,300,54), "menu_credits":Rect2(490,552,300,54), "cont":Rect2(490,292,300,48),
 		"credits":Rect2(490,552,300,54),
+		"tut_0":Rect2(204,146,168,38), "tut_1":Rect2(380,146,168,38), "tut_2":Rect2(556,146,168,38), "tut_3":Rect2(732,146,168,38), "tut_4":Rect2(908,146,168,38),
 		"back":Rect2(490,590,300,48), "settings_back":Rect2(490,555,300,48), "next":Rect2(490,420,300,54), "retry":Rect2(490,420,300,54), "story_continue":Rect2(490,485,300,54),
 		"resume":Rect2(490,350,300,54), "restart":Rect2(490,416,300,54), "main_menu":Rect2(490,490,300,54),
 		"sound":Rect2(1138,14,122,40), "pause":Rect2(1018,14,112,40),
@@ -382,17 +407,115 @@ func _apply_audio_settings() -> void:
 		sfx_player.volume_db = linear_to_db(maxf(0.001,master_volume))
 
 func _apply_display_settings() -> void:
-	# Windowed mode is the safe default; fullscreen can be toggled in Settings.
+	# On desktop, open a large 16:9 window (about 88% of the screen). The 1280x720 canvas scales up with it.
+	if OS.has_feature("pc") and not OS.has_feature("editor_hint") and DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_WINDOWED:
+		var usable := DisplayServer.screen_get_usable_rect()
+		var w := minf(float(usable.size.x) * 0.88,float(usable.size.y) * 0.88 * 16.0 / 9.0)
+		var size := Vector2i(int(w),int(w * 9.0 / 16.0))
+		DisplayServer.window_set_size(size)
+		DisplayServer.window_set_position(usable.position + (usable.size - size) / 2)
+
+func _toggle_fullscreen() -> void:
 	if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+		_apply_display_settings()
+	else:
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 
 # Game flow -----------------------------------------------------------------------
 func _start_game(index: int = 0) -> void:
 	lives = 3
 	total_time = 0.0
 	run_score = 0
+	if index == 0:
+		coach_seen.clear()
 	_load_level(index)
 	_begin_dialogue("r%d_intro" % level_index,"playing")
+
+## Builds the guide trail from the start to the beacon with A*: it hugs the open floor, steers around walls,
+## and avoids mud, vents and enemy home spots where it can. The gate counts as open (it is the goal route).
+func _build_route() -> void:
+	var cell := 10.0
+	var grid := AStarGrid2D.new()
+	grid.region = Rect2i(0,0,128,72)
+	grid.cell_size = Vector2(cell,cell)
+	grid.offset = Vector2(cell,cell) * 0.5
+	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	grid.update()
+	var inner := WORLD_RECT.grow(-26.0)
+	for cx in range(128):
+		for cy in range(72):
+			var centre := Vector2(float(cx),float(cy)) * cell + Vector2(cell,cell) * 0.5
+			var solid := not inner.has_point(centre)
+			if not solid:
+				for wall in walls:
+					if wall.grow(24.0).has_point(centre):
+						solid = true
+						break
+			if solid:
+				grid.set_point_solid(Vector2i(cx,cy),true)
+				continue
+			var weight := 1.0
+			for zone in mud_zones:
+				if zone.grow(14.0).has_point(centre):
+					weight = 3.0
+			for h in hazards:
+				var d := centre.distance_to(h)
+				if d < 110.0:
+					weight = maxf(weight,1.0 + (110.0 - d) / 18.0)
+			for vent in LEVELS[level_index]["vents"]:
+				if centre.distance_to(Vector2(vent["pos"])) < float(vent["r"]) + 26.0:
+					weight = maxf(weight,4.0)
+			grid.set_point_weight_scale(Vector2i(cx,cy),weight)
+	var a := Vector2i(int(player_pos.x / cell),int(player_pos.y / cell))
+	var b := Vector2i(int(beacon_pos.x / cell),int(beacon_pos.y / cell))
+	grid.set_point_solid(a,false)
+	grid.set_point_solid(b,false)
+	var raw := grid.get_point_path(a,b)
+	route_points = PackedVector2Array()
+	if raw.size() < 2:
+		return
+	# Line-of-sight smoothing: skip ahead to the furthest point that can be reached in a straight line.
+	var keep := PackedVector2Array([raw[0]])
+	var i := 0
+	while i < raw.size() - 1:
+		var j := raw.size() - 1
+		while j > i + 1 and not _route_clear(raw[i],raw[j]):
+			j -= 1
+		keep.append(raw[j])
+		i = j
+	# Round the corners so the trail curves like a footpath. Use the smoothest version that stays clear of every wall.
+	var best := keep
+	for passes in [3,2,1]:
+		var cand := keep
+		for _pass in range(passes):
+			var soft := PackedVector2Array([cand[0]])
+			for k in range(cand.size() - 1):
+				soft.append(cand[k].lerp(cand[k + 1],0.25))
+				soft.append(cand[k].lerp(cand[k + 1],0.75))
+			soft.append(cand[cand.size() - 1])
+			cand = soft
+		var clear := true
+		for p in cand:
+			for wall in walls:
+				if wall.grow(10.0).has_point(p):
+					clear = false
+					break
+			if not clear:
+				break
+		if clear:
+			best = cand
+			break
+	route_points = best
+
+func _route_clear(from: Vector2,to: Vector2) -> bool:
+	var steps := int(from.distance_to(to) / 6.0) + 1
+	for s in range(steps + 1):
+		var p := from.lerp(to,float(s) / float(steps))
+		for wall in walls:
+			if wall.grow(24.0).has_point(p):
+				return false
+	return true
 
 func _load_level(index: int) -> void:
 	level_index = clampi(index,0,LEVELS.size()-1)
@@ -454,6 +577,7 @@ func _load_level(index: int) -> void:
 	guardian_warning_timer = 0.0
 	guardian_vulnerable_timer = 0.0
 	guardian_attack_radius = 0.0
+	_build_route()
 	powerups.clear()
 	powerups.append({"pos": data["speed_pu"], "kind":"speed"})
 	powerups.append({"pos": data["shield_pu"], "kind":"shield"})
@@ -541,7 +665,7 @@ func _finish_game() -> void:
 	run_active = false
 	unlocked_level = LEVELS.size()-1
 	_save_game()
-	_begin_dialogue("ending","victory")
+	_begin_dialogue("ending","outro")
 
 # ---------------------------------------------------------------- dialogue
 func _begin_dialogue(key: String,next_state: String) -> void:
@@ -572,11 +696,71 @@ func _advance_dialogue() -> void:
 	if dlg_index >= dlg_lines.size():
 		_end_dialogue()
 
+func _start_cutscene(kind: String) -> void:
+	cut_kind = kind
+	cut_panel = 0
+	cut_t = 0.0
+	cut_chars = 0.0
+	joystick_touch = -1
+	touch_vector = Vector2.ZERO
+	state = "cutscene"
+
+func _cutscene_text() -> String:
+	return String(CUTSCENES[cut_kind][cut_panel])
+
+func _advance_cutscene() -> void:
+	if state != "cutscene":
+		return
+	var full := _cutscene_text().length()
+	if int(cut_chars) < full:
+		cut_chars = float(full)
+		return
+	_play_sfx("click")
+	cut_panel += 1
+	cut_t = 0.0
+	cut_chars = 0.0
+	if cut_panel >= CUTSCENES[cut_kind].size():
+		_end_cutscene()
+
+func _end_cutscene() -> void:
+	if state != "cutscene":
+		return
+	if cut_kind == "intro":
+		run_active = false
+		_start_game(0)
+	else:
+		state = "victory"
+
+func _coach(delta: float) -> void:
+	if level_index != 0 or message_timer > 0.0 or state != "playing":
+		return
+	var hint := ""
+	var key := ""
+	if not coach_seen.has("move"):
+		key = "move"; hint = "Move with WASD or the joystick. Collect the glowing light motes."
+	elif collected >= 1 and not coach_seen.has("dash"):
+		key = "dash"; hint = "Press SHIFT (or K) to dash. You are untouchable for a moment."
+	elif crate_active and not crate_held and player_pos.distance_to(crate_pos) < 120.0 and not coach_seen.has("crate"):
+		key = "crate"; hint = "Press E next to the crate to pick it up, and E again to drop it on the golden plate."
+	elif not hazards.is_empty() and not coach_seen.has("enemy"):
+		for h in hazards:
+			if player_pos.distance_to(h) < 190.0:
+				key = "enemy"; hint = "Shadow creatures cost a life. Dodge them, or dash through. See HOW TO PLAY for details."
+				break
+	elif collected >= total_motes and not coach_seen.has("beacon"):
+		key = "beacon"; hint = "All motes found. Wake the seal, then press E at the beacon."
+	if key != "":
+		coach_seen[key] = true
+		_say(hint,4.2)
+
 func _end_dialogue() -> void:
 	if state != "dialogue":
 		return
+	if dlg_next_state == "outro":
+		_start_cutscene("outro")
+		return
 	state = dlg_next_state
-	if state == "playing" and message_timer <= 0.0:
+	if state == "playing" and message_timer <= 0.0 and level_index != 0:
 		_say("The lantern remembers the way.",1.6)
 
 func _process(delta: float) -> void:
@@ -594,6 +778,11 @@ func _process(delta: float) -> void:
 	_update_juice(delta)
 	if state == "dialogue":
 		dlg_chars += delta * 60.0
+	elif state == "cutscene":
+		cut_t += delta
+		cut_chars += delta * 42.0
+		if cut_t >= CUTSCENE_PANEL_TIME and int(cut_chars) >= _cutscene_text().length():
+			_advance_cutscene()
 	if state == "playing":
 		level_time += delta
 		lantern_energy = maxf(0.0, lantern_energy - delta * 1.35)
@@ -628,6 +817,7 @@ func _process(delta: float) -> void:
 			_play_sfx("collect")
 		_check_collectibles()
 		_check_powerups()
+		_coach(delta)
 		if not checkpoint_reached and player_pos.distance_to(checkpoint_target) < 38.0:
 			checkpoint_reached = true
 			checkpoint_pos = checkpoint_target
@@ -1111,12 +1301,25 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION:
 		mouse_pos = event.position
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_F11 or (event.keycode == KEY_ENTER and event.alt_pressed):
+			_toggle_fullscreen()
+			return
+		if state == "cutscene":
+			if event.keycode == KEY_ESCAPE:
+				_end_cutscene()
+			elif event.keycode == KEY_E or event.keycode == KEY_SPACE or event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
+				_advance_cutscene()
+			return
 		if state == "dialogue":
 			if event.keycode == KEY_ESCAPE:
 				_end_dialogue()
 			elif event.keycode == KEY_E or event.keycode == KEY_SPACE or event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
 				_advance_dialogue()
 			return
+		if state == "tutorial" and (event.keycode == KEY_RIGHT or event.keycode == KEY_D):
+			tut_page = mini(4,tut_page + 1); return
+		if state == "tutorial" and (event.keycode == KEY_LEFT or event.keycode == KEY_A):
+			tut_page = maxi(0,tut_page - 1); return
 		if event.keycode == KEY_E or event.keycode == KEY_SPACE:
 			if state == "playing": interact_requested = true
 		elif event.keycode == KEY_SHIFT or event.keycode == KEY_K:
@@ -1129,6 +1332,9 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		mouse_pos = Vector2(-100,-100)
 		if event.pressed:
+			if state == "cutscene":
+				_advance_cutscene()
+				return
 			if _handle_ui_click(event.position):
 				return
 			if state == "playing":
@@ -1152,6 +1358,9 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		if state == "playing": dash_requested = true
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if state == "cutscene":
+			_advance_cutscene()
+			return
 		if not _handle_ui_click(event.position) and state == "playing" and event.position.x > 850 and event.position.y > 500:
 			interact_requested = true
 
@@ -1177,7 +1386,7 @@ func _handle_ui_click(point: Vector2) -> bool:
 		if buttons.levels.has_point(point):
 			_play_sfx("click"); state = "levels"; return true
 		if buttons.tutorial.has_point(point):
-			_play_sfx("click"); state = "tutorial"; return true
+			_play_sfx("click"); tut_page = 0; state = "tutorial"; return true
 		if buttons.settings.has_point(point):
 			_play_sfx("click"); state = "settings"; return true
 		if buttons.menu_credits.has_point(point):
@@ -1188,9 +1397,13 @@ func _handle_ui_click(point: Vector2) -> bool:
 				_play_sfx("click"); _start_game(i); return true
 		if buttons.back.has_point(point): state = "menu"; return true
 	elif state == "tutorial" or state == "credits":
+		if state == "tutorial":
+			for ti in range(5):
+				if buttons["tut_%d" % ti].has_point(point):
+					tut_page = ti; _play_sfx("click"); return true
 		if buttons.back.has_point(point): state = "menu"; _play_sfx("click"); return true
 	elif state == "story":
-		if buttons.story_continue.has_point(point): run_active = false; _start_game(0); return true
+		if buttons.story_continue.has_point(point): run_active = false; _start_cutscene("intro"); return true
 	elif state == "settings":
 		if buttons.music_minus.has_point(point):
 			master_volume = maxf(0.0,master_volume-0.1); _apply_audio_settings(); _save_game(); return true
@@ -1233,6 +1446,7 @@ func _draw() -> void:
 		"tutorial": _draw_tutorial()
 		"story": _draw_story()
 		"credits": _draw_credits()
+		"cutscene": _draw_cutscene()
 		_:
 			draw_set_transform(_shake_offset(),0.0,Vector2.ONE)
 			_draw_world()
@@ -1261,7 +1475,8 @@ func _visible_button_keys() -> Array:
 	match state:
 		"menu": return (["cont","start","levels","tutorial","settings","menu_credits"] if run_active else ["start","levels","tutorial","settings","menu_credits"])
 		"levels": return ["level_0","level_1","level_2","level_3","level_4","back"]
-		"tutorial", "credits": return ["back"]
+		"tutorial": return ["tut_0","tut_1","tut_2","tut_3","tut_4","back"]
+		"credits": return ["back"]
 		"story": return ["story_continue"]
 		"settings": return ["music_minus","music_plus","sfx_toggle","music_toggle","fullscreen","settings_back"]
 		"playing": return ["pause","sound"]
@@ -1365,31 +1580,167 @@ func _draw_settings() -> void:
 	_btn("fullscreen","TOGGLE FULLSCREEN")
 	_btn("settings_back","BACK TO MENU")
 
+const GUIDE_TABS := ["GOAL","CONTROLS","CREATURES","ITEMS","HAZARDS"]
+
+func _key_chip(label: String,pos: Vector2) -> float:
+	var w := UIArt.text_width(label,14,true) + 22.0
+	UIArt.box(self,Rect2(pos,Vector2(w,30)),"chip")
+	UIArt.text(self,label,pos + Vector2(w * 0.5,21),14,UIArt.GOLD,1,true,false)
+	return w
+
 func _draw_tutorial() -> void:
-	UIArt.box(self,Rect2(250,36,780,624),"panel")
-	UIArt.text(self,"HOW TO PLAY",Vector2(640,88),36,UIArt.GOLD,1,true)
-	UIArt.text(self,"Restore the light across five regions",Vector2(640,114),14,Color("#8faec4"),1)
-	UIArt.divider(self,640,130,360)
-	var rows := [
-		["Move", "WASD or arrow keys  •  touch joystick on mobile"],
-		["Interact", "E or Space: flip switches and light beacons"],
-		["Dash", "Shift, K or right-click: quick dodge, costs a little energy"],
-		["Objective", "Collect every light mote, then reach the beacon"],
-		["Survive", "Avoid shadow wisps. You have three lantern lives"],
-		["Puzzles", "Push or carry crates (USE) onto plates, wake the gold seals, open the gate"],
-		["Power-ups", "Blue = speed  •  Purple = one-hit shield"],
-		["Energy", "Your lantern fades over time. Motes refill it"],
-		["Enemies", "Wisps drift  •  Stalkers chase  •  Guardians hold paths"],
-		["Hazards", "Vents flash orange before they erupt. Mud slows you down"],
-		["Final region", "Dodge the Guardian's pulse, then press Act while it recovers"]
-	]
-	var y := 160.0
-	for row in rows:
-		UIArt.box(self,Rect2(285,y,150,30),"chip")
-		UIArt.text(self,String(row[0]),Vector2(360,y+21),14,UIArt.GOLD,1,true,false)
-		UIArt.text(self,String(row[1]),Vector2(455,y+21),15,UIArt.TEXT,0)
-		y += 38.0
+	UIArt.box(self,Rect2(170,28,940,636),"panel")
+	UIArt.text(self,"HOW TO PLAY",Vector2(640,82),34,UIArt.GOLD,1,true)
+	UIArt.text(self,"Click a tab, or use the left / right arrow keys",Vector2(640,110),13,Color("#8faec4"),1)
+	for i in range(5):
+		var r: Rect2 = buttons["tut_%d" % i]
+		UIArt.button(self,r,GUIDE_TABS[i],_hover("tut_%d" % i),_down("tut_%d" % i),true,15,i == tut_page,"")
+	UIArt.divider(self,640,200,520)
+	match tut_page:
+		0: _guide_goal()
+		1: _guide_controls()
+		2: _guide_creatures()
+		3: _guide_items()
+		_: _guide_hazards()
 	_btn("back","BACK TO MENU")
+
+func _guide_goal() -> void:
+	var cards := [
+		["1  COLLECT", "Gather every glowing light mote in the region. Each one also refills your lantern energy.", 0],
+		["2  WAKE THE SEALS", "Stand near each golden seal and press USE. When all are awake, the red gate opens.", 1],
+		["3  RELIGHT THE BEACON", "With every mote collected and the gate open, stand at the beacon and press USE.", 2]
+	]
+	for i in range(3):
+		var r := Rect2(208.0 + float(i) * 292.0,220,276,190)
+		UIArt.box(self,r,"chip")
+		var c := r.position + Vector2(138,52)
+		if i == 0:
+			UIArt.mote(self,c,16.0,Color("#f4f4d5"))
+		elif i == 1:
+			draw_circle(c,24,Color(UIArt.GOLD,0.2)); draw_arc(c,22,0,TAU,32,UIArt.GOLD,3.0); draw_circle(c,10,UIArt.GOLD)
+		else:
+			draw_circle(c + Vector2(0,-4),34,Color("#65d6b0",0.14)); draw_rect(Rect2(c.x-7,c.y-22,14,44),Color("#e7d9a0")); draw_circle(c + Vector2(0,-24),9,Color("#fff2b0"))
+		UIArt.text(self,String(cards[i][0]),Vector2(r.position.x + 138,r.position.y + 106),15,UIArt.GOLD,1,true,false)
+		UIArt.wrapped(self,String(cards[i][1]),Vector2(r.position.x + 14,r.position.y + 134),248,13,UIArt.TEXT,1,4)
+	UIArt.box(self,Rect2(208,426,860,140),"chip")
+	UIArt.text(self,"STAYING ALIVE",Vector2(232,452),15,UIArt.GOLD,0,true,false)
+	for i in range(3):
+		UIArt.lantern(self,Vector2(246.0 + float(i) * 34.0,486),true,animation_time,1.0)
+	UIArt.wrapped(self,"You have 3 lantern lives. A hit sends you back to your checkpoint.",Vector2(340,472),700,14,UIArt.TEXT,0,2)
+	UIArt.bar(self,Rect2(232,512,150,12),0.7,UIArt.GOLD)
+	UIArt.wrapped(self,"Lantern energy slowly fades. Dashing spends it, motes refill it. Run dry and you lose a life.",Vector2(396,508),660,14,UIArt.TEXT,0,2)
+	UIArt.text(self,"Stars: finish with 2+ lives and some energy left, and under the par time, for 3.",Vector2(232,552),13,Color("#b9d7df"),0,false,false)
+
+func _guide_controls() -> void:
+	UIArt.text(self,"KEYBOARD",Vector2(208,236),16,UIArt.GOLD,0,true,false)
+	var rows := [
+		[["W","A","S","D"], "MOVE", "Arrow keys work too."],
+		[["E","SPACE"], "USE", "Wake seals, light beacons, strike the Guardian, pick up or put down crates."],
+		[["SHIFT","K"], "DASH", "A quick burst that passes through enemies. Costs a little energy, short cooldown."],
+		[["ESC"], "PAUSE", "Pause, resume or restart the level."],
+		[["F11"], "FULLSCREEN", "Toggle fullscreen (Alt+Enter also works)."]
+	]
+	var y := 252.0
+	for row in rows:
+		var x := 208.0
+		for k in row[0]:
+			x += _key_chip(String(k),Vector2(x,y)) + 6.0
+		UIArt.text(self,String(row[1]),Vector2(366,y + 21),15,UIArt.TEXT,0,true,false)
+		UIArt.wrapped(self,String(row[2]),Vector2(480,y + 14),560,14,Color("#b9d7df"),0,2)
+		y += 48.0
+	UIArt.divider(self,640,500,520)
+	UIArt.text(self,"TOUCH / MOBILE",Vector2(208,526),16,UIArt.GOLD,0,true,false)
+	UIArt.wrapped(self,"Left thumb: virtual joystick to move.   Right side: USE button.   DASH button: bottom right.   Right-click also dashes on desktop.",Vector2(208,554),860,14,UIArt.TEXT,0,3)
+
+func _guide_creature_row(kind: int,y: float,name: String,body: String,tip: String) -> void:
+	var frame := Rect2(208,y,92,80)
+	UIArt.box(self,frame,"chip")
+	var c := frame.position + frame.size * 0.5 + Vector2(0,2)
+	draw_set_transform(c,0.0,Vector2(0.78,0.78) if kind == 3 else Vector2(1.0,1.0))
+	if kind == 3:
+		CharacterArt.draw_guardian(self,Vector2(0,2),animation_time,false)
+	else:
+		var tint := Color("#73c8d6") if kind == 0 else (Color("#a94e75") if kind == 1 else Color("#856fbd"))
+		CharacterArt.draw_enemy(self,kind,Vector2.ZERO,animation_time + float(kind),Vector2(sin(animation_time),0.0),false,tint)
+	draw_set_transform(Vector2.ZERO,0.0,Vector2.ONE)
+	UIArt.text(self,name,Vector2(318,y + 20),17,UIArt.GOLD,0,true,false)
+	UIArt.wrapped(self,body,Vector2(318,y + 44),740,14,UIArt.TEXT,0,2)
+	UIArt.wrapped(self,"TIP: " + tip,Vector2(318,y + 66),740,13,Color("#8fd9bf"),0,2)
+
+func _guide_creatures() -> void:
+	_guide_creature_row(0,214,"SHADOW WISP","Drifts in wide, lazy loops. It never chases you.","Watch the loop, then slip through the gap, or dash past it.")
+	_guide_creature_row(1,300,"STALKER","Hunts you for a few seconds, then retreats to its home spot.","Break line of sight behind a wall, or let it retreat and move on.")
+	_guide_creature_row(2,386,"SENTINEL","Guards one patch of ground and returns home if lured away.","Walk around its territory, or lure it off and dash by.")
+	_guide_creature_row(3,472,"THE GUARDIAN  (final boss)","Sends out a pulse ring. After the pulse it is stunned for a moment.","Step out of the ring, then dash in and press USE. Walls and crates block its bolts.")
+	UIArt.text(self,"Touching any creature costs a lantern life. Dashing makes you untouchable for a moment.",Vector2(640,576),13,Color("#b9d7df"),1,false,false)
+
+func _guide_item_cell(pos: Vector2,icon: String,title: String,body: String) -> void:
+	UIArt.box(self,Rect2(pos,Vector2(424,84)),"chip")
+	var c := pos + Vector2(44,42)
+	match icon:
+		"mote": UIArt.mote(self,c,13.0,Color("#f4f4d5"))
+		"speed": draw_circle(c,22,Color("#78d9f2",0.22)); draw_circle(c,11,Color("#78d9f2"))
+		"shield": draw_circle(c,22,Color("#b99aff",0.22)); draw_circle(c,11,Color("#b99aff")); draw_arc(c,17,0,TAU,24,Color("#e6d8ff",0.8),2.0)
+		"crate":
+			draw_rect(Rect2(c - Vector2(17,17),Vector2(34,34)),Color("#a98558")); draw_rect(Rect2(c - Vector2(17,17),Vector2(34,34)),Color("#3d2a18"),false,2.0)
+			draw_line(c - Vector2(13,13),c + Vector2(13,13),Color("#6a4c2c"),3.0); draw_line(c + Vector2(13,-13),c + Vector2(-13,13),Color("#6a4c2c"),3.0)
+		"seal": draw_circle(c,22,Color(UIArt.GOLD,0.2)); draw_arc(c,20,0,TAU,32,UIArt.GOLD,3.0); draw_circle(c,8,UIArt.GOLD)
+		"checkpoint": draw_arc(c,19,0,TAU,32,Color("#8de4f4"),3.0); draw_circle(c,19,Color("#8de4f4",0.12))
+		"secret": UIArt.mote(self,c,13.0,Color("#f6c96b"))
+		"plate": draw_rect(Rect2(c - Vector2(18,12),Vector2(36,24)),Color("#6e5a2e")); draw_rect(Rect2(c - Vector2(18,12),Vector2(36,24)),UIArt.GOLD,false,2.0)
+	UIArt.text(self,title,pos + Vector2(88,22),15,UIArt.GOLD,0,true,false)
+	UIArt.wrapped(self,body,pos + Vector2(88,42),324,12,UIArt.TEXT,0,3)
+
+func _guide_items() -> void:
+	var cells := [
+		["mote","LIGHT MOTE","Collect them all to unlock the beacon. Each refills lantern energy. They drift toward you when close."],
+		["secret","SECRET MEMORY","A hidden golden mote off the main path. Worth 300 bonus points."],
+		["speed","SPEED BOOST (blue)","Move faster for 7 seconds. Great for beating vents and the par time."],
+		["shield","SHIELD (purple)","Absorbs the next hit you take, for up to 8 seconds."],
+		["crate","CRATE","Push it, or press USE to pick it up and put it down again. Slows you a little while carried."],
+		["plate","PRESSURE PLATE","Drop a crate on it to open a gate. Seen in the first region."],
+		["seal","GOLDEN SEAL","Press USE next to it. Wake every seal to open the red gate."],
+		["checkpoint","CHECKPOINT","Touch it to save your respawn spot after a hit."]
+	]
+	for i in range(cells.size()):
+		var col := i % 2
+		var row := i / 2
+		_guide_item_cell(Vector2(208.0 + float(col) * 436.0,214.0 + float(row) * 90.0),String(cells[i][0]),String(cells[i][1]),String(cells[i][2]))
+
+func _guide_hazards() -> void:
+	var cells := [
+		["vent","SHADOW VENT","Safe, then flashes orange, then erupts. Cross only while it is dark."],
+		["mud","MUD","Slows you to about half speed. Go around it when you can."],
+		["mover","MOVING BLOCK","Slides back and forth. Touching it costs a life. Time your crossing."],
+		["wall","WALLS","Solid stone. You, enemies and boss bolts cannot pass through."],
+		["gate","RED GATE","Blocks the way until every seal is awake. In the last region it seals the Guardian's arena."],
+		["pulse","GUARDIAN PULSE","A purple ring grows around the boss. Get out of it, then strike while it is stunned."]
+	]
+	for i in range(cells.size()):
+		var col := i % 2
+		var row := i / 2
+		var pos := Vector2(208.0 + float(col) * 436.0,216.0 + float(row) * 96.0)
+		UIArt.box(self,Rect2(pos,Vector2(424,86)),"chip")
+		var c := pos + Vector2(44,43)
+		match String(cells[i][0]):
+			"vent":
+				draw_circle(c,22,Color("#1a0f10")); draw_arc(c,22,0,TAU,32,Color("#e9904f"),3.0)
+				if fmod(animation_time,2.4) > 1.4:
+					draw_circle(c,18,Color("#ff9a4a",0.5 + 0.4 * sin(animation_time * 10.0)))
+			"mud":
+				draw_rect(Rect2(c - Vector2(24,16),Vector2(48,32)),Color(0.20,0.15,0.08,0.9)); draw_rect(Rect2(c - Vector2(24,16),Vector2(48,32)),Color("#6b5530"),false,2.0)
+			"mover":
+				var mx := sin(animation_time * 2.0) * 8.0
+				draw_rect(Rect2(c + Vector2(mx - 16,-16),Vector2(32,32)),Color("#3f8d9a")); draw_rect(Rect2(c + Vector2(mx - 16,-16),Vector2(32,32)),Color("#bfe9ff"),false,2.0)
+			"wall":
+				draw_rect(Rect2(c - Vector2(24,14),Vector2(48,28)),Color("#5a6f68")); draw_rect(Rect2(c - Vector2(24,14),Vector2(48,3)),Color("#a8c2b8"))
+			"gate":
+				draw_rect(Rect2(c - Vector2(14,24),Vector2(28,48)),Color("#b66d65")); draw_rect(Rect2(c - Vector2(14,24),Vector2(28,48)),Color("#f4c96b"),false,2.0)
+			_:
+				draw_arc(c,24,0,TAU,40,Color("#ef9df1",0.9),3.0); draw_circle(c,24,Color("#dc83e8",0.12))
+		UIArt.text(self,String(cells[i][1]),pos + Vector2(88,26),15,UIArt.GOLD,0,true,false)
+		UIArt.wrapped(self,String(cells[i][2]),pos + Vector2(88,46),324,12,UIArt.TEXT,0,3)
+	UIArt.text(self,"TIP: dashing makes you untouchable for a moment, so it can carry you through a danger.",Vector2(640,540),13,Color("#8fd9bf"),1,false,false)
 
 func _draw_story() -> void:
 	UIArt.box(self,Rect2(270,125,740,470),"panel")
@@ -1414,7 +1765,7 @@ func _draw_credits() -> void:
 
 func _draw_world() -> void:
 	var data: Dictionary = LEVELS[level_index]
-	EnvironmentArt.draw_environment(self, level_index, WORLD_RECT, data["accent"], ambient_phase)
+	EnvironmentArt.draw_environment(self, level_index, WORLD_RECT, data["accent"], ambient_phase, route_points)
 	for zone in mud_zones:
 		draw_style_box(UIArt.fill_style(Color(0.10,0.14,0.07,0.80)),zone)
 		draw_rect(zone,Color(data["accent"],0.22),false,2.0)
@@ -1831,3 +2182,19 @@ func _draw_crate() -> void:
 			draw_rect(tr,Color(0.05,0.08,0.14,0.85))
 			draw_rect(tr,Color(UIArt.GOLD,0.8),false,1.5)
 			UIArt.text(self,tip,tr.position + Vector2(tw * 0.5,16),13,UIArt.TEXT,1,true,false)
+
+
+func _draw_cutscene() -> void:
+	CutsceneArt.draw(self,cut_kind,cut_panel,cut_t,animation_time)
+	var count: int = CUTSCENES[cut_kind].size()
+	var shown := _cutscene_text().substr(0,int(cut_chars))
+	UIArt.wrapped(self,shown,Vector2(190,652),900,21,Color("#f2ead2"),1,2)
+	# Fade each panel in and out so scenes cut cleanly.
+	var fade := clampf(1.0 - cut_t / 0.7,0.0,1.0)
+	if cut_t > CUTSCENE_PANEL_TIME - 0.5:
+		fade = maxf(fade,clampf((cut_t - (CUTSCENE_PANEL_TIME - 0.5)) / 0.5,0.0,1.0))
+	if fade > 0.0:
+		draw_rect(Rect2(0,80,1280,560),Color(0.02,0.03,0.07,fade))
+	for i in range(count):
+		draw_circle(Vector2(1180.0 + float(i) * 16.0,40),4.0,UIArt.GOLD if i == cut_panel else Color(1,1,1,0.25))
+	UIArt.text(self,"SPACE / click: next     ESC: skip",Vector2(1240,704),12,Color(1,1,1,0.45),2,false,false)
