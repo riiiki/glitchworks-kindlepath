@@ -1,7 +1,7 @@
 78098b89c88a74ebe8c20117b8754620
-::res://::1796214797
+::res://::1796406471
 LANTERN_KEEPER_GDD.md::TextFile::-1::1795153615::0::1::::<><><>0<>0<><>::
-README.md::TextFile::-1::1795156456::0::1::::<><><>0<>0<><>::
+README.md::TextFile::-1::1796216359::0::1::::<><><>0<>0<><>::
 TEST_CHECKLIST.md::TextFile::-1::1795153615::0::1::::<><><>0<>0<><>::
 ::res://scenes/::1796136392
 Main.tscn::PackedScene::8314020942028647197::1796136392::0::1::::<><><>0<>0<><>::uid://b8retgl0wp78n::::res://scripts/game.gd
@@ -9,8 +9,9 @@ Main.tscn::PackedScene::8314020942028647197::1796136392::0::1::::<><><>0<>0<><>:
 Main.tscn::PackedScene::-1::1795026370::0::1::::<><><>0<>0<><>::res://scripts/game.gd
 ::res://scenes/scripts/::1795153641
 game.gd::GDScript::8505885221017086552::1795153640::0::1::::<>Node2D<><>0<>0<><>::
-::res://scripts/::1796136391
-character_art.gd::GDScript::3516598176446475924::1796134676::0::1::::<>RefCounted<><>0<>0<><>::
-environment_art.gd::GDScript::4511937484632146913::1796134677::0::1::::<>RefCounted<><>0<>0<><>::
-game.gd::GDScript::4738024076921306919::1796136391::0::1::::<>Node2D<><>0<>0<><>::
-ui_art.gd::GDScript::4947709173594327796::1796134677::0::1::::<>RefCounted<><>0<>0<><>::
+::res://scripts/::1796321275
+character_art.gd::GDScript::3516598176446475924::1796321274::0::1::::<>RefCounted<><>0<>0<><>::
+cutscene_art.gd::GDScript::574395234894959652::1796321244::0::1::::<>RefCounted<><>0<>0<><>::
+environment_art.gd::GDScript::4511937484632146913::1796321274::0::1::::<>RefCounted<><>0<>0<><>::
+game.gd::GDScript::4738024076921306919::1796321275::0::1::::<>Node2D<><>0<>0<><>::
+ui_art.gd::GDScript::4947709173594327796::1796321275::0::1::::<>RefCounted<><>0<>0<><>::

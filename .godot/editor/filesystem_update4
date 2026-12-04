@@ -1,5 +1,5 @@
 res://scripts/character_art.gd
+res://scripts/cutscene_art.gd
 res://scripts/environment_art.gd
 res://scripts/game.gd
 res://scripts/ui_art.gd
-res://scripts/cutscene_art.gd

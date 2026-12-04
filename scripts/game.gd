@@ -34,10 +34,10 @@ const DASH_BUTTON := Vector2(950,625)
 const WORLD_RECT := Rect2(40, 105, 1200, 575)
 const SAVE_PATH := "user://lantern_keeper_save.cfg"
 const LEVELS := [
-	{"name":"THE QUIET GROVE", "subtitle":"The first flame has gone out.", "goal":"Find 3 light motes, then relight the ancient beacon.", "player":Vector2(115,585), "beacon":Vector2(1090,170), "motes":[Vector2(340,520),Vector2(625,335),Vector2(950,530)], "walls":[Rect2(270,120,54,300),Rect2(485,390,260,48),Rect2(820,170,50,240)], "hazards":[Vector2(525,560),Vector2(730,245),Vector2(990,420)], "color":Color("#163b45"), "accent":Color("#65d6b0"),
-		"tier":0.0, "par":100.0, "crate_plate":true, "seals":[Vector2(620,590)], "gate":Rect2(1010,300,35,150), "crate":Vector2(590,540), "checkpoint":Vector2(620,490), "secret":Vector2(160,460), "speed_pu":Vector2(180,300), "shield_pu":Vector2(700,180), "movers":[], "vents":[], "mud":[], "boss":false},
-	{"name":"THE SUNKEN ARCHIVE", "subtitle":"Old memories drift beneath the water.", "goal":"Gather 4 motes and avoid the roaming wisp.", "player":Vector2(110,170), "beacon":Vector2(1100,570), "motes":[Vector2(330,170),Vector2(590,520),Vector2(850,180),Vector2(1050,360)], "walls":[Rect2(205,280,360,45),Rect2(660,120,48,300),Rect2(850,440,250,45)], "hazards":[Vector2(500,160),Vector2(780,565),Vector2(350,610),Vector2(1030,260)], "color":Color("#18334f"), "accent":Color("#71c9ee"),
-		"tier":1.0, "par":110.0, "crate_plate":false, "seals":[Vector2(600,210),Vector2(1080,390)], "gate":Rect2(740,500,150,32), "crate":Vector2(920,320), "checkpoint":Vector2(600,390), "secret":Vector2(1130,300), "speed_pu":Vector2(1070,250), "shield_pu":Vector2(300,570),
+	{"name":"THE QUIET GROVE", "subtitle":"The first flame has gone out.", "goal":"Find 3 motes, drop the crate on the plate to open the gate, then relight the beacon.", "player":Vector2(115,585), "beacon":Vector2(1090,170), "motes":[Vector2(340,520),Vector2(625,335),Vector2(950,530)], "walls":[Rect2(270,120,54,300),Rect2(485,390,260,48),Rect2(820,105,50,305),Rect2(870,330,150,30),Rect2(1110,330,130,30)], "hazards":[Vector2(525,560),Vector2(730,245),Vector2(990,420)], "color":Color("#163b45"), "accent":Color("#65d6b0"),
+		"tier":0.0, "par":100.0, "crate_plate":true, "seals":[Vector2(620,590)], "gate":Rect2(1020,330,90,30), "crate":Vector2(590,540), "checkpoint":Vector2(620,490), "secret":Vector2(160,460), "speed_pu":Vector2(180,300), "shield_pu":Vector2(700,180), "movers":[], "vents":[], "mud":[], "boss":false},
+	{"name":"THE SUNKEN ARCHIVE", "subtitle":"Old memories drift beneath the water.", "goal":"Gather 4 motes, wake both seals to open the gate, then relight the beacon.", "player":Vector2(110,170), "beacon":Vector2(1100,570), "motes":[Vector2(330,170),Vector2(590,520),Vector2(850,180),Vector2(1050,360)], "walls":[Rect2(205,280,360,45),Rect2(660,120,48,300),Rect2(850,440,250,45),Rect2(1100,440,140,45),Rect2(850,485,40,60),Rect2(850,645,40,35)], "hazards":[Vector2(500,160),Vector2(780,565),Vector2(350,610),Vector2(1030,260)], "color":Color("#18334f"), "accent":Color("#71c9ee"),
+		"tier":1.0, "par":110.0, "crate_plate":false, "seals":[Vector2(600,210),Vector2(1080,390)], "gate":Rect2(850,545,40,100), "crate":Vector2(920,320), "checkpoint":Vector2(600,390), "secret":Vector2(1130,300), "speed_pu":Vector2(1070,250), "shield_pu":Vector2(300,570),
 		"movers":[{"center":Vector2(620,560),"amp":Vector2(145,0),"speed":1.25,"size":Vector2(48,48)}], "vents":[], "mud":[], "boss":false},
 	{"name":"THE EMBER FORGE", "subtitle":"Old furnaces still breathe in the dark.", "goal":"Gather 4 motes. Cross the vents between eruptions.", "player":Vector2(100,590), "beacon":Vector2(1110,170), "motes":[Vector2(330,300),Vector2(560,150),Vector2(330,610),Vector2(960,360)], "walls":[Rect2(230,105,45,300),Rect2(230,500,330,45),Rect2(640,230,45,330),Rect2(780,420,300,45),Rect2(880,105,45,200),Rect2(925,290,100,30),Rect2(1115,290,125,30)], "hazards":[Vector2(420,420),Vector2(590,600),Vector2(760,330),Vector2(990,540),Vector2(1150,420)], "color":Color("#3a2420"), "accent":Color("#ff9a5c"),
 		"tier":1.4, "par":120.0, "crate_plate":false, "seals":[Vector2(480,200),Vector2(1000,560)], "gate":Rect2(1025,290,90,30), "crate":Vector2(740,600), "checkpoint":Vector2(700,610), "secret":Vector2(1180,600), "speed_pu":Vector2(150,300), "shield_pu":Vector2(540,400),
@@ -178,7 +178,6 @@ var secret_mote_found := false
 var mover_pos: Array[Vector2] = []
 var mover_phase := 0.0
 var mud_zones: Array[Rect2] = []
-var route_points := PackedVector2Array()
 var crate_plate := false
 var is_boss := false
 var dash_timer := 0.0
@@ -432,91 +431,6 @@ func _start_game(index: int = 0) -> void:
 	_load_level(index)
 	_begin_dialogue("r%d_intro" % level_index,"playing")
 
-## Builds the guide trail from the start to the beacon with A*: it hugs the open floor, steers around walls,
-## and avoids mud, vents and enemy home spots where it can. The gate counts as open (it is the goal route).
-func _build_route() -> void:
-	var cell := 10.0
-	var grid := AStarGrid2D.new()
-	grid.region = Rect2i(0,0,128,72)
-	grid.cell_size = Vector2(cell,cell)
-	grid.offset = Vector2(cell,cell) * 0.5
-	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
-	grid.update()
-	var inner := WORLD_RECT.grow(-26.0)
-	for cx in range(128):
-		for cy in range(72):
-			var centre := Vector2(float(cx),float(cy)) * cell + Vector2(cell,cell) * 0.5
-			var solid := not inner.has_point(centre)
-			if not solid:
-				for wall in walls:
-					if wall.grow(24.0).has_point(centre):
-						solid = true
-						break
-			if solid:
-				grid.set_point_solid(Vector2i(cx,cy),true)
-				continue
-			var weight := 1.0
-			for zone in mud_zones:
-				if zone.grow(14.0).has_point(centre):
-					weight = 3.0
-			for h in hazards:
-				var d := centre.distance_to(h)
-				if d < 110.0:
-					weight = maxf(weight,1.0 + (110.0 - d) / 18.0)
-			for vent in LEVELS[level_index]["vents"]:
-				if centre.distance_to(Vector2(vent["pos"])) < float(vent["r"]) + 26.0:
-					weight = maxf(weight,4.0)
-			grid.set_point_weight_scale(Vector2i(cx,cy),weight)
-	var a := Vector2i(int(player_pos.x / cell),int(player_pos.y / cell))
-	var b := Vector2i(int(beacon_pos.x / cell),int(beacon_pos.y / cell))
-	grid.set_point_solid(a,false)
-	grid.set_point_solid(b,false)
-	var raw := grid.get_point_path(a,b)
-	route_points = PackedVector2Array()
-	if raw.size() < 2:
-		return
-	# Line-of-sight smoothing: skip ahead to the furthest point that can be reached in a straight line.
-	var keep := PackedVector2Array([raw[0]])
-	var i := 0
-	while i < raw.size() - 1:
-		var j := raw.size() - 1
-		while j > i + 1 and not _route_clear(raw[i],raw[j]):
-			j -= 1
-		keep.append(raw[j])
-		i = j
-	# Round the corners so the trail curves like a footpath. Use the smoothest version that stays clear of every wall.
-	var best := keep
-	for passes in [3,2,1]:
-		var cand := keep
-		for _pass in range(passes):
-			var soft := PackedVector2Array([cand[0]])
-			for k in range(cand.size() - 1):
-				soft.append(cand[k].lerp(cand[k + 1],0.25))
-				soft.append(cand[k].lerp(cand[k + 1],0.75))
-			soft.append(cand[cand.size() - 1])
-			cand = soft
-		var clear := true
-		for p in cand:
-			for wall in walls:
-				if wall.grow(10.0).has_point(p):
-					clear = false
-					break
-			if not clear:
-				break
-		if clear:
-			best = cand
-			break
-	route_points = best
-
-func _route_clear(from: Vector2,to: Vector2) -> bool:
-	var steps := int(from.distance_to(to) / 6.0) + 1
-	for s in range(steps + 1):
-		var p := from.lerp(to,float(s) / float(steps))
-		for wall in walls:
-			if wall.grow(24.0).has_point(p):
-				return false
-	return true
-
 func _load_level(index: int) -> void:
 	level_index = clampi(index,0,LEVELS.size()-1)
 	var data: Dictionary = LEVELS[level_index]
@@ -577,7 +491,6 @@ func _load_level(index: int) -> void:
 	guardian_warning_timer = 0.0
 	guardian_vulnerable_timer = 0.0
 	guardian_attack_radius = 0.0
-	_build_route()
 	powerups.clear()
 	powerups.append({"pos": data["speed_pu"], "kind":"speed"})
 	powerups.append({"pos": data["shield_pu"], "kind":"shield"})
@@ -1765,7 +1678,7 @@ func _draw_credits() -> void:
 
 func _draw_world() -> void:
 	var data: Dictionary = LEVELS[level_index]
-	EnvironmentArt.draw_environment(self, level_index, WORLD_RECT, data["accent"], ambient_phase, route_points)
+	EnvironmentArt.draw_environment(self, level_index, WORLD_RECT, data["accent"], ambient_phase)
 	for zone in mud_zones:
 		draw_style_box(UIArt.fill_style(Color(0.10,0.14,0.07,0.80)),zone)
 		draw_rect(zone,Color(data["accent"],0.22),false,2.0)
