@@ -29,7 +29,18 @@ const DASH_SPEED := 640.0
 const DASH_TIME := 0.2
 const DASH_COOLDOWN := 1.1
 const VENT_CYCLE := 3.0
-const ARENA_RECT := Rect2(610,105,630,290)
+# Boss fight tuning, one entry per Guardian phase (3 seals, 2 seals, 1 seal left).
+const BOSS_ROAM_TIME := [3.2,4.2,4.6]
+const BOSS_VOLLEY_GAP := [1.4,1.35,1.3]
+const BOSS_CHARGE_TIME := [1.2,1.05,0.95]
+const BOSS_PULSE_RADIUS := [150.0,170.0,190.0]
+const BOSS_STUN_TIME := [2.8,2.4,2.1]
+const BOSS_HOME := Vector2(640,330)
+const BOSS_ANCHORS := [Vector2(640,330),Vector2(520,420),Vector2(760,420),Vector2(640,500),Vector2(500,260),Vector2(780,260)]
+const EMBER_SPOTS := [Vector2(170,200),Vector2(1110,200),Vector2(170,590),Vector2(1110,590)]
+const EMBER_INTERVAL := 6.0
+const ERUPTION_WARNING := 1.0
+const ERUPTION_RADIUS := 52.0
 const DASH_BUTTON := Vector2(950,625)
 const WORLD_RECT := Rect2(40, 105, 1200, 575)
 const SAVE_PATH := "user://lantern_keeper_save.cfg"
@@ -47,11 +58,15 @@ const LEVELS := [
 	{"name":"THE WHISPERING MARSH", "subtitle":"Something old is breathing in the reeds.", "goal":"Collect 5 motes and wake 3 seals. Mud slows you down.", "player":Vector2(1130,590), "beacon":Vector2(140,170), "motes":[Vector2(320,420),Vector2(620,180),Vector2(820,330),Vector2(1140,380),Vector2(600,600)], "walls":[Rect2(340,105,45,185),Rect2(40,290,120,30),Rect2(260,290,125,30),Rect2(500,220,45,300),Rect2(700,105,45,200),Rect2(700,440,340,45),Rect2(930,230,45,140)], "hazards":[Vector2(800,560),Vector2(420,300),Vector2(620,400),Vector2(1000,330),Vector2(320,560),Vector2(860,180)], "color":Color("#2c3a2b"), "accent":Color("#c9e86b"),
 		"tier":1.7, "par":140.0, "crate_plate":false, "seals":[Vector2(400,200),Vector2(840,590),Vector2(1150,200)], "gate":Rect2(160,290,100,30), "crate":Vector2(900,600), "checkpoint":Vector2(600,330), "secret":Vector2(1190,640), "speed_pu":Vector2(1100,500), "shield_pu":Vector2(620,500),
 		"movers":[], "vents":[], "mud":[Rect2(560,540,260,110),Rect2(1060,250,150,150),Rect2(250,380,200,130)], "boss":false},
-	{"name":"THE LAST SUMMIT", "subtitle":"Carry the light to the edge of the world.", "goal":"Wake both seals to open the Guardian's gate, gather 5 motes, then relight the final beacon.", "player":Vector2(105,570), "beacon":Vector2(1110,160), "motes":[Vector2(300,560),Vector2(470,180),Vector2(690,500),Vector2(880,580),Vector2(1080,510)], "walls":[Rect2(220,340,250,45),Rect2(555,120,48,300),Rect2(730,380,250,45),Rect2(1000,250,48,160),Rect2(1048,250,192,30)], "hazards":[Vector2(430,600),Vector2(820,480),Vector2(1010,600),Vector2(330,220),Vector2(1170,610)], "color":Color("#302b52"), "accent":Color("#f6c96b"),
+	{"name":"THE LAST SUMMIT", "subtitle":"Carry the light to the edge of the world.", "goal":"Wake both seals to open the gate, gather 5 motes, then relight the Summit beacon.", "player":Vector2(105,570), "beacon":Vector2(1110,160), "motes":[Vector2(300,560),Vector2(470,180),Vector2(690,500),Vector2(880,580),Vector2(1080,510)], "walls":[Rect2(220,340,250,45),Rect2(555,120,48,300),Rect2(730,380,250,45),Rect2(1000,250,48,160),Rect2(1048,250,192,30)], "hazards":[Vector2(430,600),Vector2(820,480),Vector2(1010,600),Vector2(330,220),Vector2(1170,610)], "color":Color("#302b52"), "accent":Color("#f6c96b"),
 		"tier":2.0, "par":190.0, "crate_plate":false, "seals":[Vector2(650,600),Vector2(1150,330)], "gate":Rect2(603,400,127,30), "crate":Vector2(900,500), "checkpoint":Vector2(790,610), "secret":Vector2(150,300), "speed_pu":Vector2(480,610), "shield_pu":Vector2(300,200),
 		"movers":[{"center":Vector2(330,455),"amp":Vector2(95,0),"speed":1.1,"size":Vector2(48,48)}],
 		"vents":[{"pos":Vector2(400,500),"r":30.0,"offset":0.0},{"pos":Vector2(580,580),"r":32.0,"offset":1.2},{"pos":Vector2(760,520),"r":32.0,"offset":0.6},{"pos":Vector2(960,560),"r":32.0,"offset":1.8}],
-		"mud":[], "boss":true}
+		"mud":[], "boss":false},
+	# Boss stage: an open arena with four pillars for cover. No motes, seals, gate or crate.
+	{"name":"THE BEACON CROWN", "subtitle":"The last Keeper still stands watch.", "goal":"Dodge the pulse, strike while the Guardian is stunned, then relight the Great Beacon.", "player":Vector2(640,615), "beacon":Vector2(640,165), "motes":[], "walls":[Rect2(330,260,70,70),Rect2(880,260,70,70),Rect2(330,470,70,70),Rect2(880,470,70,70)], "hazards":[], "color":Color("#2a1d44"), "accent":Color("#d29bf0"),
+		"tier":2.0, "par":120.0, "crate_plate":false, "seals":[], "gate":Rect2(), "speed_pu":Vector2(150,400), "shield_pu":Vector2(1130,400),
+		"movers":[], "vents":[], "mud":[], "boss":true}
 ]
 # ---------------------------------------------------------------- story
 # Each scene is a list of [speaker, text] lines. Speakers are keys of CAST.
@@ -109,15 +124,19 @@ const STORY := {
 		["wick","At the Summit. Waiting. I'm sorry I didn't tell you sooner."]
 	],
 	"r4_intro": [
-		["narrator","The Last Summit. The Great Beacon waits at the edge of the world, and something waits beside it."],
-		["keeper","Wick, is that him?"],
-		["wick","It was. Be gentle. He's been guarding the Beacon alone for a very long time."]
+		["narrator","The Last Summit. Above the final ridge, the Great Beacon waits at the edge of the world."],
+		["keeper","Wick, is he up there?"],
+		["wick","At the very top. Light the Summit beacon first, and the way to him will open."]
 	],
-	"boss": [
+	"r4_outro": [
+		["narrator","The Summit beacon wakes, and a stair of light climbs to the Beacon Crown."],
+		["wick","Rest your lantern a moment. He has been guarding it alone for a very long time. Be gentle."]
+	],
+	"r5_intro": [
 		["guardian","Turn back, little light. If the Beacon burns again, the dark will come to take it."],
 		["keeper","The dark is already here. It has been since you stopped believing someone would come."],
 		["guardian","...Then show me. Prove your flame can hold."],
-		["wick","He pulses before he strikes! Stay out of the ring, then press E when he's open."]
+		["wick","He pulses before he strikes! Get out of the ring, then press E while he's stunned. The pillars stop his bolts."]
 	],
 	"boss_low": [
 		["guardian","Your light does not flicker. After all this time..."],
@@ -238,6 +257,13 @@ var guardian_phase := 0.0
 var guardian_bolt_cd := 1.5
 var guardian_pattern := 0
 var bolts: Array = []
+var boss_step := "roam"
+var boss_anchor := 0
+var eruptions: Array = []
+var eruption_cd := 1.5
+var embers: Array[Vector2] = []
+var ember_cd := 3.0
+var ember_next := 0
 
 func _ready() -> void:
 	font = UIArt.font()
@@ -264,7 +290,7 @@ func _make_buttons() -> void:
 		"fullscreen":Rect2(450,485,380,48), "skip_dialogue":Rect2(1056,508,100,32)
 	}
 	for i in range(LEVELS.size()):
-		buttons["level_%d" % i] = Rect2(133.0 + float(i) * 206.0,255,190,250)
+		buttons["level_%d" % i] = Rect2(60.0 + float(i) * 196.0,255,180,250)
 
 func _layout_menu() -> void:
 	var keys: Array = ["cont","start","levels","tutorial","settings","menu_credits"] if run_active else ["start","levels","tutorial","settings","menu_credits"]
@@ -386,7 +412,7 @@ func _play_sfx(kind: String) -> void:
 func _play_level_music(index: int) -> void:
 	if not is_instance_valid(music_player):
 		return
-	var roots := [110.0, 130.81, 87.31, 103.83, 98.0]
+	var roots := [110.0, 130.81, 87.31, 103.83, 98.0, 73.42]
 	music_player.stop()
 	music_player.stream = _make_ambient(roots[clampi(index,0,roots.size()-1)])
 	music_player.volume_db = linear_to_db(maxf(0.001,master_volume * 0.32))
@@ -452,13 +478,17 @@ func _load_level(index: int) -> void:
 	energy_empty_penalty_applied = false
 	is_boss = bool(data["boss"])
 	guardian_health = 3 if is_boss else 0
-	guardian_pos = beacon_pos + Vector2(-105,55)
+	guardian_pos = BOSS_HOME
 	guardian_attack_cooldown = 0.0
 	guardian_active = false
 	guardian_phase = 0.0
 	guardian_bolt_cd = 1.5
 	guardian_pattern = 0
 	bolts.clear()
+	_reset_boss_attack()
+	embers.clear()
+	ember_cd = 3.0
+	ember_next = 0
 	checkpoint_pos = player_pos
 	powerup_timer = 0.0
 	shield_timer = 0.0
@@ -468,19 +498,20 @@ func _load_level(index: int) -> void:
 	switch_positions.clear()
 	for switch_value in data["seals"]:
 		switch_positions.append(switch_value)
-	switch_pos = switch_positions[0]
+	switch_pos = Vector2.ZERO if switch_positions.is_empty() else switch_positions[0]
 	switch_activated.clear()
 	for _switch in switch_positions:
 		switch_activated.append(false)
 	gate_rect = data["gate"]
-	gate_open = false
-	crate_active = true
+	gate_open = switch_positions.is_empty()
+	crate_active = data.has("crate")
 	crate_held = false
-	crate_pos = data["crate"]
-	checkpoint_target = data["checkpoint"]
-	checkpoint_reached = false
-	secret_mote_pos = data["secret"]
-	secret_mote_found = false
+	crate_pos = data.get("crate",Vector2(-500,-500))
+	# Stages without a checkpoint or secret mark them as already used, so they are never drawn or triggered.
+	checkpoint_target = data.get("checkpoint",Vector2(-500,-500))
+	checkpoint_reached = not data.has("checkpoint")
+	secret_mote_pos = data.get("secret",Vector2(-500,-500))
+	secret_mote_found = not data.has("secret")
 	mover_phase = 0.0
 	mover_pos.clear()
 	for mover in data["movers"]:
@@ -644,7 +675,7 @@ func _end_cutscene() -> void:
 	else:
 		state = "victory"
 
-func _coach(delta: float) -> void:
+func _coach(_delta: float) -> void:
 	if level_index != 0 or message_timer > 0.0 or state != "playing":
 		return
 	var hint := ""
@@ -907,64 +938,147 @@ func _update_hazards(delta: float) -> void:
 			_hit_hazard()
 			break
 
+func _boss_phase() -> int:
+	return clampi(3 - guardian_health,0,2)
+
+func _reset_boss_attack() -> void:
+	boss_step = "roam"
+	guardian_attack_cooldown = float(BOSS_ROAM_TIME[_boss_phase()])
+	guardian_warning_timer = 0.0
+	guardian_vulnerable_timer = 0.0
+	guardian_attack_radius = 0.0
+	guardian_bolt_cd = 1.2
+	eruptions.clear()
+	eruption_cd = 1.5
+
+# The fight is a readable loop: ROAM (attacks) -> CHARGE (stands still) -> STUNNED (strike now).
 func _update_guardian(delta: float) -> void:
-	if not is_boss or collected < total_motes or not gate_open or guardian_health <= 0:
+	if not is_boss or guardian_health <= 0:
 		return
-	if not guardian_active:
-		# The fight begins when the Keeper steps into the arena beyond the gate.
-		if not ARENA_RECT.has_point(player_pos):
-			return
-		guardian_active = true
-		guardian_bolt_cd = 2.0
-		_shake(5.0,0.5)
-		_begin_dialogue("boss","playing")
-		return
+	guardian_active = true
 	guardian_phase += delta
-	guardian_attack_cooldown = maxf(0.0, guardian_attack_cooldown - delta)
-	guardian_vulnerable_timer = maxf(0.0, guardian_vulnerable_timer - delta)
-	var rage := float(3 - guardian_health)
-	var orbit := beacon_pos + Vector2(cos(guardian_phase * 0.8) * 72.0, sin(guardian_phase * 1.1) * 46.0)
-	guardian_pos = guardian_pos.move_toward(orbit, delta * (95.0 + rage * 22.0))
-	if guardian_warning_timer > 0.0:
-		guardian_warning_timer = maxf(0.0, guardian_warning_timer - delta)
-		if guardian_warning_timer <= 0.0:
-			guardian_attack_radius = 118.0 + rage * 16.0
-			_spawn_ring(guardian_pos, Color("#c78be8"), guardian_attack_radius, 0.5)
-			_shake(5.0,0.3)
-			_spawn_burst(guardian_pos, Color("#c78be8"), 28)
-			if player_pos.distance_to(guardian_pos) < guardian_attack_radius and hazard_invulnerability <= 0.0:
-				_hit_hazard()
-			guardian_vulnerable_timer = 1.6
-			guardian_attack_cooldown = 3.0 - rage * 0.3
-	elif guardian_attack_cooldown <= 0.0:
-		guardian_warning_timer = 0.85 - rage * 0.08
-		_say("The Guardian is charging a light pulse! Move away!",1.0)
-	# Shadow bolts from the second phase on (not while it is stunned or charging).
-	if guardian_health <= 2 and guardian_warning_timer <= 0.0 and guardian_vulnerable_timer <= 0.0:
-		guardian_bolt_cd -= delta
-		if guardian_bolt_cd <= 0.0:
-			_fire_bolts()
-			guardian_bolt_cd = 2.5 if guardian_health == 2 else 1.9
-	if hazard_invulnerability <= 0.0 and shield_timer <= 0.0 and player_pos.distance_to(guardian_pos) < 43.0:
+	var phase := _boss_phase()
+	_update_embers(delta)
+	_update_eruptions(delta)
+	if state != "playing":
+		return
+	match boss_step:
+		"roam":
+			var target: Vector2 = BOSS_ANCHORS[boss_anchor]
+			guardian_pos = guardian_pos.move_toward(target,delta * (90.0 + float(phase) * 30.0))
+			if guardian_pos.distance_to(target) < 4.0:
+				boss_anchor = (boss_anchor + 1) % BOSS_ANCHORS.size()
+			guardian_attack_cooldown -= delta
+			guardian_bolt_cd -= delta
+			# No new volley right before the charge, so the pulse can be read on its own.
+			if guardian_bolt_cd <= 0.0 and guardian_attack_cooldown > 0.5:
+				_fire_bolts()
+				guardian_bolt_cd = float(BOSS_VOLLEY_GAP[phase])
+			if guardian_attack_cooldown <= 0.0:
+				boss_step = "charge"
+				guardian_warning_timer = float(BOSS_CHARGE_TIME[phase])
+				guardian_attack_radius = float(BOSS_PULSE_RADIUS[phase])
+				_say("The Guardian is charging a light pulse! Move away!",1.0)
+		"charge":
+			guardian_warning_timer -= delta
+			if guardian_warning_timer <= 0.0:
+				guardian_warning_timer = 0.0
+				boss_step = "stunned"
+				guardian_vulnerable_timer = float(BOSS_STUN_TIME[phase])
+				bolts.clear()
+				eruptions.clear()
+				_spawn_ring(guardian_pos,Color("#c78be8"),guardian_attack_radius,0.5)
+				_spawn_burst(guardian_pos,Color("#c78be8"),28)
+				_shake(5.0,0.3)
+				if player_pos.distance_to(guardian_pos) < guardian_attack_radius:
+					_hit_hazard()
+		"stunned":
+			guardian_vulnerable_timer -= delta
+			if guardian_vulnerable_timer <= 0.0:
+				_reset_boss_attack()
+	# A stunned Guardian is safe to touch.
+	if boss_step != "stunned" and hazard_invulnerability <= 0.0 and shield_timer <= 0.0 and player_pos.distance_to(guardian_pos) < 43.0:
 		_hit_hazard()
+
+func _strike_guardian() -> void:
+	guardian_health -= 1
+	run_score += 250
+	bolts.clear()
+	_reset_boss_attack()
+	lantern_energy = minf(MAX_LANTERN_ENERGY,lantern_energy + 35.0)
+	dash_cooldown = 0.0
+	_spawn_float(player_pos + Vector2(0,-34),"+LIGHT",Color("#fff0b0"))
+	_shake(7.0,0.4)
+	_spawn_ring(guardian_pos,Color("#f4c96b"),130.0,0.7)
+	_spawn_burst(guardian_pos,Color("#f4c96b"),24)
+	_play_sfx("beacon")
+	if guardian_health <= 0:
+		guardian_active = false
+		embers.clear()
+		_spawn_ring(guardian_pos,Color("#f4d98b"),220.0,1.0)
+		_shake(10.0,0.8)
+		_spawn_burst(guardian_pos,Color("#f4d98b"),60)
+		_say("The Guardian is calmed. Relight the Great Beacon!",2.5)
+		return
+	_say("Guardian seal broken! %d left." % guardian_health,1.6)
+	if guardian_health == 1:
+		_begin_dialogue("boss_low","playing")
+
+# Last phase only: the floor erupts where the Keeper is standing, after a short warning.
+func _update_eruptions(delta: float) -> void:
+	if _boss_phase() == 2 and boss_step == "roam":
+		eruption_cd -= delta
+		if eruption_cd <= 0.0:
+			eruption_cd = 1.5
+			eruptions.append({"pos":player_pos,"t":ERUPTION_WARNING})
+	for i in range(eruptions.size() - 1,-1,-1):
+		var e: Dictionary = eruptions[i]
+		e["t"] = float(e["t"]) - delta
+		if float(e["t"]) <= 0.0:
+			var pos: Vector2 = e["pos"]
+			eruptions.remove_at(i)
+			_spawn_ring(pos,Color("#ef9df1"),ERUPTION_RADIUS,0.35)
+			_spawn_burst(pos,Color("#b07ae0"),18)
+			if player_pos.distance_to(pos) < ERUPTION_RADIUS:
+				_hit_hazard()
+				return
+
+# The arena has no motes, so light embers appear in the corners to refill lantern energy.
+func _update_embers(delta: float) -> void:
+	ember_cd -= delta
+	if ember_cd <= 0.0 and embers.size() < 2:
+		ember_cd = EMBER_INTERVAL
+		var spot: Vector2 = EMBER_SPOTS[ember_next]
+		ember_next = (ember_next + 1) % EMBER_SPOTS.size()
+		if not embers.has(spot):
+			embers.append(spot)
+	for i in range(embers.size() - 1,-1,-1):
+		if player_pos.distance_to(embers[i]) < 30.0:
+			_spawn_burst(embers[i],Color("#f4f4d5"),16)
+			_spawn_float(embers[i] + Vector2(0,-18),"+LIGHT",Color("#fff0b0"))
+			embers.remove_at(i)
+			lantern_energy = minf(MAX_LANTERN_ENERGY,lantern_energy + 30.0)
+			energy_empty_penalty_applied = false
+			_play_sfx("collect")
 
 func _fire_bolts() -> void:
 	var origin := guardian_pos
 	var aim := (player_pos - origin).normalized()
+	var phase := _boss_phase()
 	guardian_pattern += 1
 	_spawn_ring(origin,Color("#7a4fb0"),50.0,0.3)
-	if guardian_health == 2:
+	if phase == 0:
 		if guardian_pattern == 1:
-			_say("Shadow bolts! Walls and crates block them.",2.0)
+			_say("Shadow bolts! Hide behind a pillar.",2.0)
 		for k in range(-1,2):
-			bolts.append({"pos": origin, "vel": aim.rotated(float(k) * 0.3) * 235.0, "life": 4.0})
+			bolts.append({"pos": origin, "vel": aim.rotated(float(k) * 0.3) * 220.0, "life": 5.0})
 	elif guardian_pattern % 2 == 0:
 		for k in range(-2,3):
-			bolts.append({"pos": origin, "vel": aim.rotated(float(k) * 0.26) * 270.0, "life": 4.0})
+			bolts.append({"pos": origin, "vel": aim.rotated(float(k) * 0.26) * (235.0 + float(phase) * 20.0), "life": 5.0})
 	else:
 		var offset := float(guardian_pattern) * 0.4
 		for k in range(12):
-			bolts.append({"pos": origin, "vel": Vector2.from_angle(offset + TAU * float(k) / 12.0) * 175.0, "life": 4.5})
+			bolts.append({"pos": origin, "vel": Vector2.from_angle(offset + TAU * float(k) / 12.0) * 170.0, "life": 6.0})
 	_play_sfx("damage")
 
 func _update_bolts(delta: float) -> void:
@@ -1013,7 +1127,9 @@ func _hit_hazard() -> void:
 	hazard_invulnerability = 1.35
 	player_pos = checkpoint_pos
 	bolts.clear()
-	guardian_bolt_cd = maxf(guardian_bolt_cd,1.8)
+	# Broken seals stay broken; only the current attack restarts.
+	if is_boss:
+		_reset_boss_attack()
 	_spawn_ring(checkpoint_pos, Color("#9fdcf5"), 60.0, 0.6)
 	touch_vector = Vector2.ZERO
 	_play_sfx("damage")
@@ -1130,31 +1246,11 @@ func _try_beacon() -> void:
 			else:
 				_say("Seal activated! Find the remaining switch.",1.8)
 			return
-	if is_boss and collected >= total_motes and gate_open and guardian_health > 0 and player_pos.distance_to(guardian_pos) < 112.0:
-		if guardian_vulnerable_timer > 0.0 and guardian_attack_cooldown > 0.0:
-			guardian_health -= 1
-			guardian_vulnerable_timer = 0.0
-			bolts.clear()
-			guardian_bolt_cd = 2.2
-			lantern_energy = minf(MAX_LANTERN_ENERGY,lantern_energy + 35.0)
-			dash_cooldown = 0.0
-			_spawn_float(player_pos + Vector2(0,-34),"+LIGHT",Color("#fff0b0"))
-			_shake(7.0,0.4)
-			_spawn_ring(guardian_pos, Color("#f4c96b"), 130.0, 0.7)
-			_spawn_burst(guardian_pos, Color("#f4c96b"), 24)
-			_play_sfx("beacon")
-			_say("Guardian seal broken! %d phase(s) remain." % guardian_health,1.6)
-			if guardian_health == 1:
-				_begin_dialogue("boss_low","playing")
-			if guardian_health <= 0:
-				guardian_active = false
-				bolts.clear()
-				_spawn_ring(guardian_pos, Color("#f4d98b"), 220.0, 1.0)
-				_shake(10.0,0.8)
-				_spawn_burst(guardian_pos, Color("#f4d98b"), 60)
-				_say("The Summit Guardian is calmed. Reach the final beacon!",2.5)
+	if is_boss and guardian_health > 0 and player_pos.distance_to(guardian_pos) < 112.0:
+		if boss_step == "stunned":
+			_strike_guardian()
 		else:
-			_say("Wait for the Guardian's pulse, then approach during its recovery!",2.0)
+			_say("Wait for the Guardian's pulse, then strike while it is stunned!",2.0)
 		return
 	if player_pos.distance_to(beacon_pos) > 78.0:
 		_say("Move closer to the beacon.",1.3)
@@ -1166,7 +1262,7 @@ func _try_beacon() -> void:
 		_say("Activate every golden seal to open the gate.",1.8)
 		return
 	if is_boss and guardian_health > 0:
-		_say("The Summit Guardian still guards the beacon. Break its three seals!",2.0)
+		_say("The Guardian still guards the Great Beacon. Break its three seals!",2.0)
 		return
 	if level_index < LEVELS.size()-1:
 		_complete_level()
@@ -1387,7 +1483,7 @@ func _btn(key: String,label: String,primary: bool = false,icon: String = "",size
 func _visible_button_keys() -> Array:
 	match state:
 		"menu": return (["cont","start","levels","tutorial","settings","menu_credits"] if run_active else ["start","levels","tutorial","settings","menu_credits"])
-		"levels": return ["level_0","level_1","level_2","level_3","level_4","back"]
+		"levels": return ["level_0","level_1","level_2","level_3","level_4","level_5","back"]
 		"tutorial": return ["tut_0","tut_1","tut_2","tut_3","tut_4","back"]
 		"credits": return ["back"]
 		"story": return ["story_continue"]
@@ -1423,7 +1519,7 @@ func _draw_menu() -> void:
 	UIArt.lantern(self,Vector2(640,250),true,animation_time,2.3)
 	_layout_menu()
 	if run_active:
-		_btn("cont","CONTINUE  -  REGION %d" % (saved_level+1),true)
+		_btn("cont","CONTINUE  -  %s" % ("BOSS FIGHT" if bool(LEVELS[saved_level]["boss"]) else "REGION %d" % (saved_level+1)),true)
 	_btn("start","NEW JOURNEY" if run_active else "BEGIN JOURNEY",not run_active)
 	_btn("levels","SELECT LEVEL")
 	_btn("tutorial","HOW TO PLAY")
@@ -1454,6 +1550,8 @@ func _draw_level_preview(i: int,pv: Rect2,available: bool) -> void:
 	var bs := pv.position+(bp-WORLD_RECT.position)*sc
 	draw_circle(bs,8,Color(accent,0.30))
 	draw_circle(bs,3.5,accent)
+	if bool(data["boss"]):
+		draw_circle(pv.position+(BOSS_HOME-WORLD_RECT.position)*sc,6.0,Color("#c78be8"))
 	var pp: Vector2 = data["player"]
 	draw_circle(pv.position+(pp-WORLD_RECT.position)*sc,3.5,Color("#8de4f4"))
 
@@ -1471,7 +1569,7 @@ func _draw_levels() -> void:
 		var pv := Rect2(r.position+Vector2(14,14),Vector2(r.size.x-28,96))
 		_draw_level_preview(i,pv,available)
 		var col := accent if available else Color("#5b6a7e")
-		UIArt.text(self,"REGION %d" % (i+1),Vector2(r.position.x+16,pv.end.y+28),13,col,0,true,false)
+		UIArt.text(self,"BOSS" if bool(LEVELS[i]["boss"]) else "REGION %d" % (i+1),Vector2(r.position.x+16,pv.end.y+28),13,col,0,true,false)
 		UIArt.text(self,"READY" if available else "LOCKED",Vector2(r.end.x-16,pv.end.y+28),12,Color("#b9e8d7") if available else Color("#5b6a7e"),2,true,false)
 		var nm := String(LEVELS[i]["name"])
 		UIArt.text(self,nm,Vector2(r.position.x+16,pv.end.y+56),UIArt.fit_size(nm,r.size.x-32,17,12,true),Color("#f1f5f8") if available else Color("#6b7a8f"),0,true)
@@ -1584,7 +1682,7 @@ func _guide_creatures() -> void:
 	_guide_creature_row(0,214,"SHADOW WISP","Drifts in wide, lazy loops. It never chases you.","Watch the loop, then slip through the gap, or dash past it.")
 	_guide_creature_row(1,300,"STALKER","Hunts you for a few seconds, then retreats to its home spot.","Break line of sight behind a wall, or let it retreat and move on.")
 	_guide_creature_row(2,386,"SENTINEL","Guards one patch of ground and returns home if lured away.","Walk around its territory, or lure it off and dash by.")
-	_guide_creature_row(3,472,"THE GUARDIAN  (final boss)","Sends out a pulse ring. After the pulse it is stunned for a moment.","Step out of the ring, then dash in and press USE. Walls and crates block its bolts.")
+	_guide_creature_row(3,472,"THE GUARDIAN  (final boss)","Fires bolts, then charges a pulse ring and is stunned. Later, the floor erupts under you.","Leave the ring, dash back in and press USE. Pillars block its bolts.")
 	UIArt.text(self,"Touching any creature costs a lantern life. Dashing makes you untouchable for a moment.",Vector2(640,576),13,Color("#b9d7df"),1,false,false)
 
 func _guide_item_cell(pos: Vector2,icon: String,title: String,body: String) -> void:
@@ -1626,7 +1724,7 @@ func _guide_hazards() -> void:
 		["mud","MUD","Slows you to about half speed. Go around it when you can."],
 		["mover","MOVING BLOCK","Slides back and forth. Touching it costs a life. Time your crossing."],
 		["wall","WALLS","Solid stone. You, enemies and boss bolts cannot pass through."],
-		["gate","RED GATE","Blocks the way until every seal is awake. In the last region it seals the Guardian's arena."],
+		["gate","RED GATE","Blocks the way until every seal is awake."],
 		["pulse","GUARDIAN PULSE","A purple ring grows around the boss. Get out of it, then strike while it is stunned."]
 	]
 	for i in range(cells.size()):
@@ -1671,9 +1769,10 @@ func _draw_credits() -> void:
 	UIArt.text(self,"LANTERN KEEPER",Vector2(640,262),26,UIArt.TEXT,1,true)
 	UIArt.text(self,"A small adventure about carrying light through the dark.",Vector2(640,304),16,Color("#b9d7df"),1)
 	UIArt.text(self,"Design, programming, and game direction",Vector2(640,380),15,Color("#8faec4"),1)
-	UIArt.text(self,"Student game project",Vector2(640,412),19,UIArt.GOLD,1,true)
-	UIArt.text(self,"Thank you for playing.",Vector2(640,480),19,UIArt.TEXT,1)
-	UIArt.lantern(self,Vector2(640,534),true,animation_time,1.4)
+	UIArt.text(self,"Enrique Ray Rodriguez",Vector2(640,410),21,UIArt.GOLD,1,true)
+	UIArt.text(self,"Ian Dane Saya-ang",Vector2(640,440),21,UIArt.GOLD,1,true)
+	UIArt.text(self,"Thank you for playing.",Vector2(640,492),19,UIArt.TEXT,1)
+	UIArt.lantern(self,Vector2(640,540),true,animation_time,1.4)
 	_btn("back","BACK TO MENU")
 
 func _draw_world() -> void:
@@ -1709,7 +1808,9 @@ func _draw_world() -> void:
 			var tl := (tw - 0.7) * 40.0
 			draw_line(mp+Vector2(-tl,0),mp+Vector2(tl,0),Color("#fff8d8",0.8),1.5); draw_line(mp+Vector2(0,-tl),mp+Vector2(0,tl),Color("#fff8d8",0.8),1.5)
 	# Puzzle gate and region-specific switches / pressure plate.
-	if not gate_open:
+	if not gate_rect.has_area():
+		pass
+	elif not gate_open:
 		draw_rect(gate_rect,Color("#b66d65"))
 		draw_rect(gate_rect,Color("#f4c96b"),false,2.0)
 	else:
@@ -1777,7 +1878,14 @@ func _draw_world() -> void:
 			shadow.append(hazard_ground + Vector2(0,22) + Vector2(cos(ang) * 17.0 * sh,sin(ang) * 6.0 * sh))
 		draw_colored_polygon(shadow,Color(0.0,0.0,0.03,0.38))
 		CharacterArt.draw_enemy(self,enemy_kind,hazard,animation_time + float(enemy_index),look,blink,enemy_tint)
-	if guardian_active and guardian_health > 0:
+	for ember in embers:
+		UIArt.mote(self,ember + Vector2(0,sin(animation_time * 3.0) * 3.0),11.0,Color("#fff1bd"))
+	for e in eruptions:
+		var ep: Vector2 = e["pos"]
+		var fill := 1.0 - clampf(float(e["t"]) / ERUPTION_WARNING,0.0,1.0)
+		draw_circle(ep,ERUPTION_RADIUS * fill,Color("#dc83e8",0.28))
+		draw_arc(ep,ERUPTION_RADIUS,0,TAU,40,Color("#ef9df1",0.9),2.0)
+	if is_boss and guardian_health > 0:
 		CharacterArt.draw_guardian(self,guardian_pos + Vector2(0,sin(animation_time * 2.0) * 3.0),animation_time,guardian_vulnerable_timer > 0.0)
 		var gp := guardian_pos + Vector2(0,sin(animation_time * 2.0) * 3.0)
 		var bar_y := -74.0 if gp.y > 205.0 else 52.0
@@ -1788,8 +1896,8 @@ func _draw_world() -> void:
 			draw_arc(gp,112.0,0,TAU,48,Color("#f4c96b",0.8 if near else 0.35),3.0)
 			_center_text("STRIKE!  press USE" if near else "OPEN - get close!",gp + Vector2(0,82 if gp.y <= 205.0 else 64),15,Color("#fff0b0"))
 		if guardian_warning_timer > 0.0:
-			draw_circle(guardian_pos,118.0 + float(3-guardian_health)*16.0,Color("#dc83e8",0.10))
-			draw_arc(guardian_pos,118.0 + float(3-guardian_health)*16.0,0,TAU,64,Color("#ef9df1",0.9),3.0)
+			draw_circle(guardian_pos,guardian_attack_radius,Color("#dc83e8",0.10))
+			draw_arc(guardian_pos,guardian_attack_radius,0,TAU,64,Color("#ef9df1",0.9),3.0)
 			_center_text("MOVE AWAY!",guardian_pos+Vector2(0,72),16,Color("#ffd0f2"))
 		elif guardian_vulnerable_timer > 0.0:
 			draw_circle(guardian_pos,58,Color("#f4d98b",0.18))
@@ -1829,10 +1937,10 @@ func _draw_mobile_controls() -> void:
 	draw_circle(ac,62,Color(0.96,0.85,0.55,0.16))
 	draw_arc(ac,62,0,TAU,56,Color(UIArt.GOLD,0.75),3.0)
 	UIArt.text(self,"ACT",ac+Vector2(0,7),20,Color("#fff1bd"),1,true)
-	var ready := dash_cooldown <= 0.0 and lantern_energy > DASH_COST
+	var is_ready := dash_cooldown <= 0.0 and lantern_energy > DASH_COST
 	draw_circle(DASH_BUTTON,46,Color(0.5,0.8,0.95,0.14))
 	draw_arc(DASH_BUTTON,46,0,TAU,48,Color("#9fdcf5",0.8 if ready else 0.3),3.0)
-	UIArt.text(self,"DASH",DASH_BUTTON+Vector2(0,6),16,Color("#d6f1ff") if ready else Color("#6f8799"),1,true)
+	UIArt.text(self,"DASH",DASH_BUTTON+Vector2(0,6),16,Color("#d6f1ff") if is_ready else Color("#6f8799"),1,true)
 
 func _draw_hud() -> void:
 	var data: Dictionary = LEVELS[level_index]
@@ -1846,8 +1954,8 @@ func _draw_hud() -> void:
 	# Left card: motes, lives, energy.
 	UIArt.box(self,Rect2(18,9,300,88),"panel")
 	UIArt.mote(self,Vector2(42,30),7.0)
-	UIArt.text(self,"LIGHT MOTES",Vector2(58,35),12,UIArt.MUTED,0,true,false)
-	UIArt.text(self,"%d / %d" % [collected,total_motes],Vector2(300,39),22,UIArt.GOLD,2,true)
+	UIArt.text(self,"GUARDIAN SEALS" if is_boss else "LIGHT MOTES",Vector2(58,35),12,UIArt.MUTED,0,true,false)
+	UIArt.text(self,"%d / 3" % (3-guardian_health) if is_boss else "%d / %d" % [collected,total_motes],Vector2(300,39),22,UIArt.GOLD,2,true)
 	for i in range(maxi(3,lives)):
 		UIArt.lantern(self,Vector2(42.0+float(i)*26.0,56),i < lives,animation_time,0.8)
 	var dash_ready := dash_cooldown <= 0.0 and lantern_energy > DASH_COST
@@ -1870,9 +1978,9 @@ func _draw_hud() -> void:
 	_btn("pause","PAUSE",false,"pause",17)
 	_btn("sound","SOUND",false,"sound_on" if sound_on else "sound_off",17)
 	UIArt.box(self,Rect2(1018,60,242,38),"toast")
-	UIArt.text(self,"REGION %d / %d" % [level_index+1,LEVELS.size()],Vector2(1034,79),12,Color("#b8d2df"),0,true,false)
+	UIArt.text(self,"BOSS FIGHT" if is_boss else "REGION %d / %d" % [level_index+1,LEVELS.size()],Vector2(1034,79),12,Color("#b8d2df"),0,true,false)
 	UIArt.text(self,"TIME %s" % _format_time(total_time),Vector2(1244,79),12,UIArt.GOLD,2,true,false)
-	UIArt.bar(self,Rect2(1032,85,210,8),float(collected)/maxf(1.0,float(total_motes)),UIArt.MINT)
+	UIArt.bar(self,Rect2(1032,85,210,8),float(3-guardian_health)/3.0 if is_boss else float(collected)/maxf(1.0,float(total_motes)),UIArt.MINT)
 	if guardian_active and guardian_health > 0:
 		UIArt.box(self,Rect2(1018,116,242,32),"toast")
 		UIArt.text(self,"GUARDIAN",Vector2(1034,137),13,Color("#e2b8ef"),0,true,false)
@@ -1924,7 +2032,7 @@ func _draw_pause() -> void:
 func _draw_level_complete() -> void:
 	_draw_overlay_card(Rect2(340,150,600,420),"BEACON RESTORED","The darkness retreats. A new region awakens.",[["TIME",_format_time(level_time)],["SCORE",str(run_score)],["MOTES","%d / %d" % [collected,total_motes]]])
 	_draw_stars(640.0,374.0,level_stars)
-	_btn("next","NEXT REGION",true)
+	_btn("next","FACE THE GUARDIAN" if bool(LEVELS[level_index+1]["boss"]) else "NEXT REGION",true)
 	_btn("main_menu","MAIN MENU")
 
 func _draw_game_over() -> void:
@@ -2048,9 +2156,9 @@ func _update_juice(delta: float) -> void:
 func _draw_juice() -> void:
 	for ring in rings:
 		var k := clampf(float(ring["t"]) / float(ring["dur"]),0.0,1.0)
-		var ease := 1.0 - pow(1.0 - k,3.0)
+		var easing_value := 1.0 - pow(1.0 - k,3.0)
 		var col: Color = ring["col"]
-		draw_arc(Vector2(ring["pos"]),float(ring["r"]) * ease,0,TAU,48,Color(col,(1.0 - k) * 0.85),4.0 * (1.0 - k) + 1.0)
+		draw_arc(Vector2(ring["pos"]),float(ring["r"]) * easing_value,0,TAU,48,Color(col,(1.0 - k) * 0.85),4.0 * (1.0 - k) + 1.0)
 	for fl in floaters:
 		var a := 1.0 - clampf((float(fl["t"]) - 0.55) / 0.45,0.0,1.0)
 		var col2: Color = fl["col"]
@@ -2091,10 +2199,10 @@ func _draw_crate() -> void:
 			tip = "USE: pick up"
 		if tip != "":
 			var tw := UIArt.text_width(tip,13,true) + 18.0
-			var tr := Rect2(c + Vector2(-tw * 0.5,-62.0 if not held else -64.0),Vector2(tw,22))
-			draw_rect(tr,Color(0.05,0.08,0.14,0.85))
-			draw_rect(tr,Color(UIArt.GOLD,0.8),false,1.5)
-			UIArt.text(self,tip,tr.position + Vector2(tw * 0.5,16),13,UIArt.TEXT,1,true,false)
+			var trans := Rect2(c + Vector2(-tw * 0.5,-62.0 if not held else -64.0),Vector2(tw,22))
+			draw_rect(trans,Color(0.05,0.08,0.14,0.85))
+			draw_rect(trans,Color(UIArt.GOLD,0.8),false,1.5)
+			UIArt.text(self,tip,trans.position + Vector2(tw * 0.5,16),13,UIArt.TEXT,1,true,false)
 
 
 func _draw_cutscene() -> void:

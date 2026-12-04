@@ -7,7 +7,8 @@ static func draw_environment(canvas: CanvasItem, level_index: int, world: Rect2,
 		{"ground": Color("#1b3850"), "path": Color("#527080"), "tree": Color("#142b42"), "leaf": Color("#286078"), "stone": Color("#617d91")},
 		{"ground": Color("#3a2420"), "path": Color("#7a5a48"), "tree": Color("#2a1614"), "leaf": Color("#6b3a2a"), "stone": Color("#7a625a")},
 		{"ground": Color("#2c3a2b"), "path": Color("#6f7a4a"), "tree": Color("#1b2a1b"), "leaf": Color("#4a6b3a"), "stone": Color("#6c7a62")},
-		{"ground": Color("#373452"), "path": Color("#82745f"), "tree": Color("#24243d"), "leaf": Color("#51496d"), "stone": Color("#77718b")}
+		{"ground": Color("#373452"), "path": Color("#82745f"), "tree": Color("#24243d"), "leaf": Color("#51496d"), "stone": Color("#77718b")},
+		{"ground": Color("#2a1d44"), "path": Color("#6d5a86"), "tree": Color("#1a1130"), "leaf": Color("#463068"), "stone": Color("#85709e")}
 	]
 	var p: Dictionary = palettes[clampi(level_index, 0, palettes.size() - 1)]
 	# Ground: vertical gradient plus a faint checker so the floor has depth instead of one flat fill.
@@ -18,8 +19,8 @@ static func draw_environment(canvas: CanvasItem, level_index: int, world: Rect2,
 	for tx in range(int(world.size.x / tile) + 1):
 		for ty in range(int(world.size.y / tile) + 1):
 			if (tx + ty) % 2 == 0:
-				var tr := Rect2(world.position + Vector2(tx, ty) * tile, Vector2(tile, tile)).intersection(world)
-				canvas.draw_rect(tr, Color(1, 1, 1, 0.016))
+				var transform := Rect2(world.position + Vector2(tx, ty) * tile, Vector2(tile, tile)).intersection(world)
+				canvas.draw_rect(transform, Color(1, 1, 1, 0.016))
 	# Subtle ground texture.
 	for i in range(26):
 		var x := 62.0 + float((i * 97) % 1140)
@@ -44,13 +45,15 @@ static func draw_environment(canvas: CanvasItem, level_index: int, world: Rect2,
 		runes = [Vector2(420, 500), Vector2(1100, 520)]
 	elif level_index == 4:
 		runes = [Vector2(320, 190), Vector2(650, 610)]
+	elif level_index == 5:
+		runes = [Vector2(220, 330), Vector2(1060, 330)]
 	for r in runes:
 		canvas.draw_arc(r, 28.0, 0, TAU, 40, Color(accent, 0.07), 2.0)
 		canvas.draw_arc(r, 18.0, phase * 0.2, phase * 0.2 + TAU * 0.6, 20, Color(accent, 0.06), 2.0)
 
 
 static func wall_color(level_index: int) -> Color:
-	var cols := [Color("#6f8a82"), Color("#7d96ab"), Color("#8f7266"), Color("#7b8c6c"), Color("#8c85a6")]
+	var cols := [Color("#6f8a82"), Color("#7d96ab"), Color("#8f7266"), Color("#7b8c6c"), Color("#8c85a6"), Color("#9a7fb8")]
 	return cols[clampi(level_index, 0, cols.size() - 1)]
 
 

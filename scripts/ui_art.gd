@@ -243,7 +243,7 @@ static func _diamond(c: CanvasItem, p: Vector2, r: float, col: Color) -> void:
 	c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -r), p + Vector2(r * 0.7, 0), p + Vector2(0, r), p + Vector2(-r * 0.7, 0)]), col)
 
 
-static func star(c: CanvasItem, p: Vector2, r: float, filled: bool, t: float = 0.0) -> void:
+static func star(c: CanvasItem, p: Vector2, r: float, filled: bool, _t: float = 0.0) -> void:
 	var pts := PackedVector2Array()
 	for i in 10:
 		var a := -PI * 0.5 + TAU * float(i) / 10.0

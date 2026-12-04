@@ -107,3 +107,13 @@ The project source is prepared for Godot 4.7.2, but no Godot executable/device r
 - [ ] If required, configure Android SDK/JDK, add an Android export preset, export an APK, and test on a physical device.
 - [ ] Capture title screen, each region, tutorial, guardian encounter, victory, and credits screenshots.
 - [ ] Record a short full-playthrough or feature demonstration after runtime testing.
+
+## Boss stage (replaces the older Region 3 / Summit Guardian checks above)
+- [ ] Relighting the Summit beacon leads to The Beacon Crown.
+- [ ] Guardian fires bolts, charges a pulse, then stands stunned; ACT during the stun breaks one seal.
+- [ ] Pillars block bolts and the player.
+- [ ] Phase 2 adds fan and ring volleys; phase 3 adds floor eruptions.
+- [ ] Taking a hit keeps broken seals; Retry resets all three.
+- [ ] Light embers appear in the corners and refill energy.
+- [ ] Great Beacon stays locked until the Guardian is calmed, then starts the ending.
+- [ ] Credits show Enrique Ray Rodriguez and Ian Dane Saya-ang.
