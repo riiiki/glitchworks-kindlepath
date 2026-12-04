@@ -14,6 +14,7 @@ const TEXT := Color("#e6edf3")
 const MUTED := Color("#93a9bd")
 const MINT := Color("#65d6b0")
 const DANGER := Color("#ed7c79")
+const HP := Color("#ff5a52")
 const BORDER := Color(0.75, 0.85, 0.95, 0.22)
 
 static var _font: Font
@@ -261,7 +262,7 @@ static func star(c: CanvasItem, p: Vector2, r: float, filled: bool, _t: float = 
 		c.draw_polyline(ring2, Color("#3f526b"), 2.0)
 
 
-static func lantern(c: CanvasItem, p: Vector2, lit: bool, t: float = 0.0, scale: float = 1.0) -> void:
+static func lantern(c: CanvasItem, p: Vector2, lit: bool, t: float = 0.0, scale: float = 1.0, flame: Color = Color("#ffe9a0")) -> void:
 	var s := scale
 	var body := Color("#2b3552") if lit else Color("#1a2234")
 	var edge := GOLD_DEEP if lit else Color("#3f4c63")
@@ -274,7 +275,7 @@ static func lantern(c: CanvasItem, p: Vector2, lit: bool, t: float = 0.0, scale:
 	c.draw_rect(Rect2(p + Vector2(-7 * s, -6 * s), Vector2(14 * s, 14 * s)), edge, false, 1.5)
 	c.draw_rect(Rect2(p + Vector2(-6 * s, 8 * s), Vector2(12 * s, 3 * s)), edge)
 	if lit:
-		_diamond(c, p + Vector2(0, 1 * s), 5.0 * s, Color("#ffe9a0"))
+		_diamond(c, p + Vector2(0, 1 * s), 5.0 * s, flame)
 
 
 static func mote(c: CanvasItem, p: Vector2, r: float, col: Color = Color("#f4f4d5")) -> void:

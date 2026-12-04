@@ -197,30 +197,37 @@ static func _sentinel(c: CanvasItem, p: Vector2, t: float, look: Vector2, blink:
 
 
 ## The boss. `ang_t` drives orbiting shards; `charged` brightens the core while it is vulnerable.
-static func draw_guardian(c: CanvasItem, p: Vector2, t: float, charged: bool) -> void:
+static func draw_guardian(c: CanvasItem, p: Vector2, t: float, charged: bool, corrupt: float = 0.0) -> void:
 	var pulse := 1.0 + sin(t * 3.0) * 0.06
+	if corrupt > 0.0:
+		for k in range(7):
+			var ta := TAU * float(k) / 7.0 + sin(t * 0.8 + float(k)) * 0.3
+			var tendril := PackedVector2Array()
+			for j in range(6):
+				tendril.append(p + Vector2.from_angle(ta + sin(t * 4.0 + float(j) * 0.9 + float(k)) * 0.22) * (20.0 + float(j) * 11.0 * corrupt))
+			c.draw_polyline(tendril, Color("#3d0a1e", 0.9 * corrupt), 5.0)
 	for k in range(4):
-		c.draw_circle(p, (66.0 - float(k) * 12.0) * pulse, Color("#b06bce", 0.04 + 0.03 * float(k)))
+		c.draw_circle(p, (66.0 - float(k) * 12.0) * pulse, Color(Color("#b06bce").lerp(Color("#c22a4a"), corrupt), 0.04 + 0.03 * float(k)))
 	# Orbiting shards.
 	for i in range(5):
 		var a := t * 1.2 + TAU * float(i) / 5.0
 		var sp := p + Vector2(cos(a) * 54.0, sin(a) * 18.0 - 6.0)
-		_poly(c, PackedVector2Array([sp + Vector2(0, -8), sp + Vector2(4, 0), sp + Vector2(0, 8), sp + Vector2(-4, 0)]), Color("#cba0ee"), OUTLINE, 1.4)
+		_poly(c, PackedVector2Array([sp + Vector2(0, -8), sp + Vector2(4, 0), sp + Vector2(0, 8), sp + Vector2(-4, 0)]), Color("#cba0ee").lerp(Color("#7a1c34"), corrupt), OUTLINE, 1.4)
 	# Robe.
 	var robe := PackedVector2Array([p + Vector2(0, -34), p + Vector2(22, -22), p + Vector2(32, 8), p + Vector2(36, 34), p + Vector2(16, 28), p + Vector2(0, 38), p + Vector2(-16, 28), p + Vector2(-36, 34), p + Vector2(-32, 8), p + Vector2(-22, -22)])
-	_poly(c, robe, Color("#4a3568"), OUTLINE, 2.4)
-	c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -34), p + Vector2(22, -22), p + Vector2(32, 8), p + Vector2(36, 34), p + Vector2(16, 28), p + Vector2(0, 38)]), Color("#37264f"))
+	_poly(c, robe, Color("#4a3568").lerp(Color("#2a0d1c"), corrupt), OUTLINE, 2.4)
+	c.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -34), p + Vector2(22, -22), p + Vector2(32, 8), p + Vector2(36, 34), p + Vector2(16, 28), p + Vector2(0, 38)]), Color("#37264f").lerp(Color("#1a0712"), corrupt))
 	c.draw_line(p + Vector2(-22, 20), p + Vector2(22, 20), Color("#c8a0ee", 0.6), 2.0)
 	# Core crystal in the chest.
-	var core_col := Color("#ffe9a0") if charged else Color("#c78be8")
+	var core_col := Color("#ffe9a0") if charged else Color("#c78be8").lerp(Color("#ff3b52"), corrupt)
 	c.draw_circle(p + Vector2(0, 6), 11.0 * pulse, Color(core_col, 0.25))
 	_poly(c, PackedVector2Array([p + Vector2(0, -4), p + Vector2(7, 6), p + Vector2(0, 17), p + Vector2(-7, 6)]), core_col, OUTLINE, 1.6)
 	# Horned mask.
 	var head := p + Vector2(0, -28)
-	_poly(c, PackedVector2Array([head + Vector2(-20, -4), head + Vector2(-26, -26), head + Vector2(-12, -14), head + Vector2(-6, -30), head + Vector2(0, -16), head + Vector2(6, -30), head + Vector2(12, -14), head + Vector2(26, -26), head + Vector2(20, -4), head + Vector2(12, 14), head + Vector2(-12, 14)]), Color("#e4d6f0"), OUTLINE, 2.2)
-	c.draw_colored_polygon(PackedVector2Array([head + Vector2(4, -16), head + Vector2(12, -14), head + Vector2(20, -4), head + Vector2(12, 14), head + Vector2(3, 14)]), Color("#b9a6cf"))
+	_poly(c, PackedVector2Array([head + Vector2(-20, -4), head + Vector2(-26, -26), head + Vector2(-12, -14), head + Vector2(-6, -30), head + Vector2(0, -16), head + Vector2(6, -30), head + Vector2(12, -14), head + Vector2(26, -26), head + Vector2(20, -4), head + Vector2(12, 14), head + Vector2(-12, 14)]), Color("#e4d6f0").lerp(Color("#6b4655"), corrupt), OUTLINE, 2.2)
+	c.draw_colored_polygon(PackedVector2Array([head + Vector2(4, -16), head + Vector2(12, -14), head + Vector2(20, -4), head + Vector2(12, 14), head + Vector2(3, 14)]), Color("#b9a6cf").lerp(Color("#4a2c3a"), corrupt))
 	for s in [-1.0, 1.0]:
 		var sd: float = s
 		var ep := head + Vector2(sd * 8.0, -1)
-		c.draw_colored_polygon(PackedVector2Array([ep + Vector2(-5 * sd, -4), ep + Vector2(5 * sd, -1), ep + Vector2(-3 * sd, 5)]), Color("#fff0b0") if charged else Color("#8d4fc0"))
+		c.draw_colored_polygon(PackedVector2Array([ep + Vector2(-5 * sd, -4), ep + Vector2(5 * sd, -1), ep + Vector2(-3 * sd, 5)]), Color("#fff0b0") if charged else Color("#8d4fc0").lerp(Color("#ff4a5e"), corrupt))
 	c.draw_line(head + Vector2(-6, 9), head + Vector2(6, 9), Color("#6b4c8f"), 2.0)

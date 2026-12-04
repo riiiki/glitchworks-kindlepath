@@ -47,6 +47,7 @@ The project source is prepared for Godot 4.7.2, but no Godot executable/device r
 - [ ] Pursuer-type shadows move toward the player during their chase phase.
 - [ ] Interacting near the switch opens the sealed gate.
 - [ ] The crate can be pushed and does not pass through walls.
+- [ ] Holding USE next to the crate carries it; letting go sets it down.
 - [ ] Speed power-up temporarily increases movement speed.
 - [ ] Shield power-up prevents one hazard hit during its active period.
 - [ ] Completion screen awards between one and three stars.
@@ -88,7 +89,7 @@ The project source is prepared for Godot 4.7.2, but no Godot executable/device r
 - [ ] Closed gates block the player from every approach direction; opening all required seals removes the collision.
 - [ ] Crate pushing is blocked by walls, closed gates, and the moving obstacle.
 - [ ] Grove pressure plate opens its gate when the crate is pushed onto it and ACT is pressed.
-- [ ] Archive and Summit gates remain closed until both seals are activated.
+- [ ] Region 2 to 5 gates remain closed until the crate is on the plate and every seal is activated.
 - [ ] Checkpoint activates only when the player reaches the visible checkpoint marker; damage respawns at that marker.
 - [ ] Tutorial's final instruction does not overlap Back to Menu at 1280x720.
 - [ ] Archive moving obstacle moves along its route and blocks player movement without passing through the wall layout.
@@ -113,7 +114,8 @@ The project source is prepared for Godot 4.7.2, but no Godot executable/device r
 - [ ] Guardian fires bolts, charges a pulse, then stands stunned; ACT during the stun breaks one seal.
 - [ ] Pillars block bolts and the player.
 - [ ] Phase 2 adds fan and ring volleys; phase 3 adds floor eruptions.
-- [ ] Taking a hit keeps broken seals; Retry resets all three.
+- [ ] Taking a hit keeps broken seals; Retry resets them, but a defeat in the corrupted phase retries from that phase.
+- [ ] Breaking all three seals starts the corrupted phase; breaking three more plays the wordless cutscene.
 - [ ] Light embers appear in the corners and refill energy.
 - [ ] Great Beacon stays locked until the Guardian is calmed, then starts the ending.
 - [ ] Credits show Enrique Ray Rodriguez and Ian Dane Saya-ang.

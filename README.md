@@ -34,8 +34,8 @@ The world's ancient beacons have gone dark. As their light disappears, paths and
 | Region | Environment | Main challenge |
 |---|---|---|
 | The Quiet Grove | Forest paths, foliage, and ruins | Learn the controls and use a movable crate with a pressure plate to open the gate. |
-| The Sunken Archive | Submerged ruins and stone pathways | Activate two seals while navigating a moving obstacle and shadow enemies. |
-| The Last Summit | Mountain ruins under a violet twilight sky | Activate two seals, then face the Summit Guardian before reaching the final beacon. |
+| The Sunken Archive | Submerged ruins and stone pathways | Put the crate on a plate and wake a seal while navigating a moving obstacle and shadow enemies. |
+| The Last Summit | Mountain ruins under a violet twilight sky | Put the crate on a plate and wake a seal, then face the Summit Guardian before reaching the final beacon. |
 
 ## Main Features
 

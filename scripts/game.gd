@@ -17,9 +17,16 @@ const CUTSCENES := {
 		"It races down the ridge, relighting every beacon the dark had taken.",
 		"In the quiet Grove the first flame returns, and a new dawn begins.",
         "The valley will remember the Keeper who carried the light home."
-	]
+	],
+	"cleanse": ["","","",""]
 }
 const CUTSCENE_PANEL_TIME := 6.0
+const CLEANSE_SOUNDS := [
+	[[0.5,"groan"],[3.2,"groan"]],
+	[[0.3,"tear"],[0.4,"scream"],[2.9,"tear"],[3.0,"scream"]],
+	[[0.4,"strain"],[3.1,"strain"]],
+	[[0.4,"sigh"],[2.6,"release"]]
+]
 
 const PLAYER_SPEED := 250.0
 const MAX_LANTERN_ENERGY := 100.0
@@ -41,31 +48,35 @@ const EMBER_SPOTS := [Vector2(170,200),Vector2(1110,200),Vector2(170,590),Vector
 const EMBER_INTERVAL := 6.0
 const ERUPTION_WARNING := 1.0
 const ERUPTION_RADIUS := 52.0
+const POOL_TIME := 4.5
+const POOL_WARNING := 0.8
+const POOL_INTERVAL := 1.1
+const POOL_RADIUS := 34.0
 const DASH_BUTTON := Vector2(950,625)
 const WORLD_RECT := Rect2(40, 105, 1200, 575)
 const SAVE_PATH := "user://lantern_keeper_save.cfg"
 const LEVELS := [
 	{"name":"THE QUIET GROVE", "subtitle":"The first flame has gone out.", "goal":"Find 3 motes, drop the crate on the plate to open the gate, then relight the beacon.", "player":Vector2(115,585), "beacon":Vector2(1090,170), "motes":[Vector2(340,520),Vector2(625,335),Vector2(950,530)], "walls":[Rect2(270,120,54,300),Rect2(485,390,260,48),Rect2(820,105,50,305),Rect2(870,330,150,30),Rect2(1110,330,130,30)], "hazards":[Vector2(525,560),Vector2(730,245),Vector2(990,420)], "color":Color("#163b45"), "accent":Color("#65d6b0"),
 		"tier":0.0, "par":100.0, "crate_plate":true, "seals":[Vector2(620,590)], "gate":Rect2(1020,330,90,30), "crate":Vector2(590,540), "checkpoint":Vector2(620,490), "secret":Vector2(160,460), "speed_pu":Vector2(180,300), "shield_pu":Vector2(700,180), "movers":[], "vents":[], "mud":[], "boss":false},
-	{"name":"THE SUNKEN ARCHIVE", "subtitle":"Old memories drift beneath the water.", "goal":"Gather 4 motes, wake both seals to open the gate, then relight the beacon.", "player":Vector2(110,170), "beacon":Vector2(1100,570), "motes":[Vector2(330,170),Vector2(590,520),Vector2(850,180),Vector2(1050,360)], "walls":[Rect2(205,280,360,45),Rect2(660,120,48,300),Rect2(850,440,250,45),Rect2(1100,440,140,45),Rect2(850,485,40,60),Rect2(850,645,40,35)], "hazards":[Vector2(500,160),Vector2(780,565),Vector2(350,610),Vector2(1030,260)], "color":Color("#18334f"), "accent":Color("#71c9ee"),
-		"tier":1.0, "par":110.0, "crate_plate":false, "seals":[Vector2(600,210),Vector2(1080,390)], "gate":Rect2(850,545,40,100), "crate":Vector2(920,320), "checkpoint":Vector2(600,390), "secret":Vector2(1130,300), "speed_pu":Vector2(1070,250), "shield_pu":Vector2(300,570),
+	{"name":"THE SUNKEN ARCHIVE", "subtitle":"Old memories drift beneath the water.", "goal":"Gather 4 motes, put the crate on the square plate, wake the seal, then relight the beacon.", "player":Vector2(110,170), "beacon":Vector2(1100,570), "motes":[Vector2(330,170),Vector2(590,520),Vector2(850,180),Vector2(1050,360)], "walls":[Rect2(205,280,360,45),Rect2(660,120,48,300),Rect2(850,440,250,45),Rect2(1100,440,140,45),Rect2(850,485,40,60),Rect2(850,645,40,35)], "hazards":[Vector2(500,160),Vector2(780,565),Vector2(350,610),Vector2(1030,260)], "color":Color("#18334f"), "accent":Color("#71c9ee"),
+		"tier":1.0, "par":110.0, "crate_plate":true, "seals":[Vector2(1080,390),Vector2(600,210)], "gate":Rect2(850,545,40,100), "crate":Vector2(920,320), "checkpoint":Vector2(600,390), "secret":Vector2(1130,300), "speed_pu":Vector2(1070,250), "shield_pu":Vector2(300,570),
 		"movers":[{"center":Vector2(620,560),"amp":Vector2(145,0),"speed":1.25,"size":Vector2(48,48)}], "vents":[], "mud":[], "boss":false},
-	{"name":"THE EMBER FORGE", "subtitle":"Old furnaces still breathe in the dark.", "goal":"Gather 4 motes. Cross the vents between eruptions.", "player":Vector2(100,590), "beacon":Vector2(1110,170), "motes":[Vector2(330,300),Vector2(560,150),Vector2(330,610),Vector2(960,360)], "walls":[Rect2(230,105,45,300),Rect2(230,500,330,45),Rect2(640,230,45,330),Rect2(780,420,300,45),Rect2(880,105,45,200),Rect2(925,290,100,30),Rect2(1115,290,125,30)], "hazards":[Vector2(420,420),Vector2(590,600),Vector2(760,330),Vector2(990,540),Vector2(1150,420)], "color":Color("#3a2420"), "accent":Color("#ff9a5c"),
-		"tier":1.4, "par":120.0, "crate_plate":false, "seals":[Vector2(480,200),Vector2(1000,560)], "gate":Rect2(1025,290,90,30), "crate":Vector2(740,600), "checkpoint":Vector2(700,610), "secret":Vector2(1180,600), "speed_pu":Vector2(150,300), "shield_pu":Vector2(540,400),
+	{"name":"THE EMBER FORGE", "subtitle":"Old furnaces still breathe in the dark.", "goal":"Gather 4 motes, put the crate on the square plate and wake the seal. Watch the vents.", "player":Vector2(100,590), "beacon":Vector2(1110,170), "motes":[Vector2(330,300),Vector2(560,150),Vector2(330,610),Vector2(960,360)], "walls":[Rect2(230,105,45,300),Rect2(230,500,330,45),Rect2(640,230,45,330),Rect2(780,420,300,45),Rect2(880,105,45,200),Rect2(925,290,100,30),Rect2(1115,290,125,30)], "hazards":[Vector2(420,420),Vector2(590,600),Vector2(760,330),Vector2(990,540),Vector2(1150,420)], "color":Color("#3a2420"), "accent":Color("#ff9a5c"),
+		"tier":1.4, "par":120.0, "crate_plate":true, "seals":[Vector2(480,200),Vector2(1000,560)], "gate":Rect2(1025,290,90,30), "crate":Vector2(740,600), "checkpoint":Vector2(700,610), "secret":Vector2(1180,600), "speed_pu":Vector2(150,300), "shield_pu":Vector2(540,400),
 		"movers":[{"center":Vector2(455,340),"amp":Vector2(150,0),"speed":1.0,"size":Vector2(48,48)}],
 		"vents":[{"pos":Vector2(430,610),"r":34.0,"offset":0.0},{"pos":Vector2(560,610),"r":34.0,"offset":1.5},{"pos":Vector2(880,530),"r":34.0,"offset":0.8},{"pos":Vector2(1000,620),"r":34.0,"offset":2.2},{"pos":Vector2(500,350),"r":30.0,"offset":1.0}],
 		"mud":[], "boss":false},
-	{"name":"THE WHISPERING MARSH", "subtitle":"Something old is breathing in the reeds.", "goal":"Collect 5 motes and wake 3 seals. Mud slows you down.", "player":Vector2(1130,590), "beacon":Vector2(140,170), "motes":[Vector2(320,420),Vector2(620,180),Vector2(820,330),Vector2(1140,380),Vector2(600,600)], "walls":[Rect2(340,105,45,185),Rect2(40,290,120,30),Rect2(260,290,125,30),Rect2(500,220,45,300),Rect2(700,105,45,200),Rect2(700,440,340,45),Rect2(930,230,45,140)], "hazards":[Vector2(800,560),Vector2(420,300),Vector2(620,400),Vector2(1000,330),Vector2(320,560),Vector2(860,180)], "color":Color("#2c3a2b"), "accent":Color("#c9e86b"),
-		"tier":1.7, "par":140.0, "crate_plate":false, "seals":[Vector2(400,200),Vector2(840,590),Vector2(1150,200)], "gate":Rect2(160,290,100,30), "crate":Vector2(900,600), "checkpoint":Vector2(600,330), "secret":Vector2(1190,640), "speed_pu":Vector2(1100,500), "shield_pu":Vector2(620,500),
+	{"name":"THE WHISPERING MARSH", "subtitle":"Something old is breathing in the reeds.", "goal":"Collect 5 motes, put the crate on the square plate and wake 2 seals. Mud slows you down.", "player":Vector2(1130,590), "beacon":Vector2(140,170), "motes":[Vector2(320,420),Vector2(620,180),Vector2(820,330),Vector2(1140,380),Vector2(600,600)], "walls":[Rect2(340,105,45,185),Rect2(40,290,120,30),Rect2(260,290,125,30),Rect2(500,220,45,300),Rect2(700,105,45,200),Rect2(700,440,340,45),Rect2(930,230,45,140)], "hazards":[Vector2(800,560),Vector2(420,300),Vector2(620,400),Vector2(1000,330),Vector2(320,560),Vector2(860,180)], "color":Color("#2c3a2b"), "accent":Color("#c9e86b"),
+		"tier":1.7, "par":140.0, "crate_plate":true, "seals":[Vector2(1150,200),Vector2(840,590),Vector2(400,200)], "gate":Rect2(160,290,100,30), "crate":Vector2(980,600), "checkpoint":Vector2(600,330), "secret":Vector2(1190,640), "speed_pu":Vector2(1100,500), "shield_pu":Vector2(620,500),
 		"movers":[], "vents":[], "mud":[Rect2(560,540,260,110),Rect2(1060,250,150,150),Rect2(250,380,200,130)], "boss":false},
-	{"name":"THE LAST SUMMIT", "subtitle":"Carry the light to the edge of the world.", "goal":"Wake both seals to open the gate, gather 5 motes, then relight the Summit beacon.", "player":Vector2(105,570), "beacon":Vector2(1110,160), "motes":[Vector2(300,560),Vector2(470,180),Vector2(690,500),Vector2(880,580),Vector2(1080,510)], "walls":[Rect2(220,340,250,45),Rect2(555,120,48,300),Rect2(730,380,250,45),Rect2(1000,250,48,160),Rect2(1048,250,192,30)], "hazards":[Vector2(430,600),Vector2(820,480),Vector2(1010,600),Vector2(330,220),Vector2(1170,610)], "color":Color("#302b52"), "accent":Color("#f6c96b"),
-		"tier":2.0, "par":190.0, "crate_plate":false, "seals":[Vector2(650,600),Vector2(1150,330)], "gate":Rect2(603,400,127,30), "crate":Vector2(900,500), "checkpoint":Vector2(790,610), "secret":Vector2(150,300), "speed_pu":Vector2(480,610), "shield_pu":Vector2(300,200),
+	{"name":"THE LAST SUMMIT", "subtitle":"Carry the light to the edge of the world.", "goal":"Put the crate on the square plate, wake the seal, gather 5 motes, then relight the beacon.", "player":Vector2(105,570), "beacon":Vector2(1110,160), "motes":[Vector2(300,560),Vector2(470,180),Vector2(690,500),Vector2(880,580),Vector2(1080,510)], "walls":[Rect2(220,340,250,45),Rect2(555,120,48,300),Rect2(730,380,250,45),Rect2(1000,250,48,160),Rect2(1048,250,192,30)], "hazards":[Vector2(430,600),Vector2(820,480),Vector2(1010,600),Vector2(330,220),Vector2(1170,610)], "color":Color("#302b52"), "accent":Color("#f6c96b"),
+		"tier":2.0, "par":190.0, "crate_plate":true, "seals":[Vector2(650,600),Vector2(1150,330)], "gate":Rect2(603,400,127,30), "crate":Vector2(900,500), "checkpoint":Vector2(790,610), "secret":Vector2(150,300), "speed_pu":Vector2(480,610), "shield_pu":Vector2(300,200),
 		"movers":[{"center":Vector2(330,455),"amp":Vector2(95,0),"speed":1.1,"size":Vector2(48,48)}],
 		"vents":[{"pos":Vector2(400,500),"r":30.0,"offset":0.0},{"pos":Vector2(580,580),"r":32.0,"offset":1.2},{"pos":Vector2(760,520),"r":32.0,"offset":0.6},{"pos":Vector2(960,560),"r":32.0,"offset":1.8}],
 		"mud":[], "boss":false},
 	# Boss stage: an open arena with four pillars for cover. No motes, seals, gate or crate.
 	{"name":"THE BEACON CROWN", "subtitle":"The last Keeper still stands watch.", "goal":"Dodge the pulse, strike while the Guardian is stunned, then relight the Great Beacon.", "player":Vector2(640,615), "beacon":Vector2(640,165), "motes":[], "walls":[Rect2(330,260,70,70),Rect2(880,260,70,70),Rect2(330,470,70,70),Rect2(880,470,70,70)], "hazards":[], "color":Color("#2a1d44"), "accent":Color("#d29bf0"),
-		"tier":2.0, "par":120.0, "crate_plate":false, "seals":[], "gate":Rect2(), "speed_pu":Vector2(150,400), "shield_pu":Vector2(1130,400),
+		"tier":2.0, "par":200.0, "crate_plate":false, "seals":[], "gate":Rect2(), "speed_pu":Vector2(150,400), "shield_pu":Vector2(1130,400),
 		"movers":[], "vents":[], "mud":[], "boss":true}
 ]
 # ---------------------------------------------------------------- story
@@ -142,6 +153,11 @@ const STORY := {
 		["guardian","Your light does not flicker. After all this time..."],
 		["wick","He's remembering! One more!"]
 	],
+	"corrupted": [
+		["guardian","No... stay back, little light. It has been dark in here for so long..."],
+		["narrator","Starved of light, the shadow he held back all these years takes root in him."],
+		["wick","That isn't him anymore! Don't step in the darkness he leaves behind. He's still in there, Keeper. Reach him!"]
+	],
 	"ending": [
 		["guardian","I stood here so long I forgot why. Thank you, Keeper. Light it for all of us."],
 		["narrator","The Great Beacon wakes. Light pours across the valley, down through the Marsh, the Forge and the Archive, all the way back to the quiet Grove."],
@@ -164,6 +180,7 @@ var state := "menu"
 var touch_vector := Vector2.ZERO
 var joystick_touch := -1
 var action_touch := -1
+var action_mouse := false
 var interact_requested := false
 var hazard_phase := 0.0
 var hazard_invulnerability := 0.0
@@ -264,6 +281,11 @@ var eruption_cd := 1.5
 var embers: Array[Vector2] = []
 var ember_cd := 3.0
 var ember_next := 0
+var boss_corrupted := false
+var pools: Array = []
+var pool_cd := POOL_INTERVAL
+var cut_sound := 0
+var voice_player: AudioStreamPlayer
 
 func _ready() -> void:
 	font = UIArt.font()
@@ -343,6 +365,9 @@ func _create_audio() -> void:
 	sfx_player = AudioStreamPlayer.new()
 	sfx_player.bus = "Master"
 	add_child(sfx_player)
+	voice_player = AudioStreamPlayer.new()
+	voice_player.bus = "Master"
+	add_child(voice_player)
 
 func _make_tone(frequency: float, duration: float, volume: float = 0.18, wave: int = 0) -> AudioStreamWAV:
 	var rate := 22050
@@ -364,27 +389,114 @@ func _make_tone(frequency: float, duration: float, volume: float = 0.18, wave: i
 	stream.data = bytes
 	return stream
 
-func _make_ambient(root_frequency: float) -> AudioStreamWAV:
-	var rate := 22050
-	var duration := 6.0
-	var count := int(rate * duration)
+func _make_music() -> AudioStreamWAV:
+	var rate := 11025
+	var count := rate * 16
+	var mix := PackedFloat32Array()
+	mix.resize(count)
+	var chords := [[220.0,261.63,329.63],[174.61,220.0,261.63],[261.63,329.63,392.0],[196.0,246.94,293.66]]
+	var pattern := [0,1,2,1,0,2,1,2]
+	for c in range(chords.size()):
+		for note in chords[c]:
+			_add_note(mix,rate,c * rate * 4,5.0,float(note),0.10,false)
+		for k in range(pattern.size()):
+			_add_note(mix,rate,c * rate * 4 + k * rate / 2,1.4,float(chords[c][pattern[k]]) * 2.0,0.16,true)
+	var stream := _mix_to_stream(mix,rate)
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = count
+	return stream
+
+func _add_note(mix: PackedFloat32Array,rate: int,start: int,duration: float,frequency: float,volume: float,pluck: bool) -> void:
+	var total := mix.size()
+	var length := int(duration * rate)
+	var step := TAU * frequency / float(rate)
+	for i in range(length):
+		var left := 1.0 - float(i) / float(length)
+		var envelope := minf(1.0,float(i) / 60.0) * left * left * left if pluck else sin(PI * left)
+		mix[(start + i) % total] += sin(step * float(i)) * envelope * volume
+
+func _mix_to_stream(mix: PackedFloat32Array,rate: int) -> AudioStreamWAV:
 	var bytes := PackedByteArray()
-	bytes.resize(count * 2)
-	for i in range(count):
-		var t := float(i) / float(rate)
-		var fade := 0.5 + 0.5 * sin(TAU * t / duration - PI / 2.0)
-		var sample := sin(TAU * root_frequency * t) * 0.10 + sin(TAU * root_frequency * 1.5 * t) * 0.045 + sin(TAU * root_frequency * 2.0 * t) * 0.025
-		sample *= 0.35 + fade * 0.65
-		bytes.encode_s16(i * 2, int(clampf(sample,-1.0,1.0) * 32767.0))
+	bytes.resize(mix.size() * 2)
+	for i in range(mix.size()):
+		bytes.encode_s16(i * 2,int(clampf(mix[i],-1.0,1.0) * 32767.0))
 	var stream := AudioStreamWAV.new()
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
 	stream.mix_rate = rate
 	stream.stereo = false
 	stream.data = bytes
-	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	stream.loop_begin = 0
-	stream.loop_end = count
 	return stream
+
+func _make_cry(pitch_from: float,pitch_to: float,duration: float,rough: float) -> AudioStreamWAV:
+	var rate := 11025
+	var count := int(duration * rate)
+	var mix := PackedFloat32Array()
+	mix.resize(count)
+	var weights := PackedFloat32Array()
+	for h in range(1,11):
+		var f := (pitch_from + pitch_to) * 0.5 * float(h)
+		weights.append(exp(-pow((f - 650.0) / 260.0,2.0)) + 0.6 * exp(-pow((f - 1100.0) / 260.0,2.0)) + 0.25 / float(h))
+	var phase := 0.0
+	var breath := 0.0
+	for i in range(count):
+		var x := float(i) / float(count)
+		var time := float(i) / float(rate)
+		var pitch := lerpf(pitch_from,pitch_to,x) * (1.0 + 0.035 * sin(TAU * 5.5 * time) + 0.03 * rough * sin(TAU * 13.0 * time))
+		phase += TAU * pitch / float(rate)
+		var sample := 0.0
+		for h in range(weights.size()):
+			sample += sin(phase * float(h + 1)) * weights[h]
+		breath = lerpf(breath,randf_range(-1.0,1.0),0.35)
+		var envelope := minf(1.0,x * 8.0) * pow(1.0 - x,0.8)
+		var tremble := 1.0 - rough * 0.45 * (0.5 + 0.5 * sin(TAU * 17.0 * time))
+		mix[i] = (sample * 0.16 * tremble + breath * (0.05 + rough * 0.1)) * envelope
+	return _mix_to_stream(mix,rate)
+
+func _make_tear() -> AudioStreamWAV:
+	var rate := 11025
+	var mix := PackedFloat32Array()
+	mix.resize(rate)
+	var noise := 0.0
+	for i in range(rate):
+		var x := float(i) / float(rate)
+		noise = lerpf(noise,randf_range(-1.0,1.0),0.6 - 0.45 * x)
+		var crackle := 0.5 + 0.5 * sin(TAU * 31.0 * x * (1.0 - 0.5 * x))
+		mix[i] = noise * crackle * minf(1.0,x * 30.0) * pow(1.0 - x,2.0) * 0.7
+	return _mix_to_stream(mix,rate)
+
+func _make_release() -> AudioStreamWAV:
+	var rate := 11025
+	var mix := PackedFloat32Array()
+	mix.resize(rate * 4)
+	var notes := [261.63,392.0,523.25,659.25,783.99]
+	for k in range(notes.size()):
+		_add_note(mix,rate,k * rate / 4,2.8,float(notes[k]),0.14,true)
+	return _mix_to_stream(mix,rate)
+
+func _play_cry(kind: String) -> void:
+	if not sound_on:
+		return
+	var player := voice_player
+	match kind:
+		"groan": player.stream = _make_cry(150.0,92.0,2.4,0.45)
+		"scream": player.stream = _make_cry(290.0,150.0,2.4,0.8)
+		"strain": player.stream = _make_cry(118.0,140.0,2.5,1.0)
+		"sigh": player.stream = _make_cry(145.0,84.0,2.2,0.1)
+		"tear":
+			player = sfx_player
+			player.stream = _make_tear()
+		"release":
+			player = sfx_player
+			player.stream = _make_release()
+	player.volume_db = linear_to_db(maxf(0.001,master_volume))
+	player.play()
+
+func _update_cleanse_sounds() -> void:
+	var cues: Array = CLEANSE_SOUNDS[cut_panel]
+	while cut_sound < cues.size() and cut_t >= float(cues[cut_sound][0]):
+		_play_cry(String(cues[cut_sound][1]))
+		cut_sound += 1
 
 func _play_sfx(kind: String) -> void:
 	if not sound_on:
@@ -414,15 +526,17 @@ func _play_level_music(index: int) -> void:
 		return
 	var roots := [110.0, 130.81, 87.31, 103.83, 98.0, 73.42]
 	music_player.stop()
-	music_player.stream = _make_ambient(roots[clampi(index,0,roots.size()-1)])
-	music_player.volume_db = linear_to_db(maxf(0.001,master_volume * 0.32))
+	if music_player.stream == null:
+		music_player.stream = _make_music()
+	music_player.pitch_scale = float(roots[clampi(index,0,roots.size()-1)]) / 110.0
+	music_player.volume_db = linear_to_db(maxf(0.001,master_volume * 0.5))
 	music_player.stream_paused = not music_on
 	if music_on:
 		music_player.play()
 
 func _apply_audio_settings() -> void:
 	if is_instance_valid(music_player):
-		music_player.volume_db = linear_to_db(maxf(0.001,master_volume * 0.32))
+		music_player.volume_db = linear_to_db(maxf(0.001,master_volume * 0.5))
 		music_player.stream_paused = not music_on
 		if music_on and not music_player.playing:
 			music_player.play()
@@ -478,6 +592,7 @@ func _load_level(index: int) -> void:
 	energy_empty_penalty_applied = false
 	is_boss = bool(data["boss"])
 	guardian_health = 3 if is_boss else 0
+	boss_corrupted = false
 	guardian_pos = BOSS_HOME
 	guardian_attack_cooldown = 0.0
 	guardian_active = false
@@ -534,6 +649,7 @@ func _load_level(index: int) -> void:
 	touch_vector = Vector2.ZERO
 	joystick_touch = -1
 	action_touch = -1
+	action_mouse = false
 	fade_alpha = 1.0
 	floaters.clear()
 	rings.clear()
@@ -568,8 +684,11 @@ func _restart_level() -> void:
 	run_score = level_start_score
 	total_time = level_start_time
 	lives = MAX_LIVES
+	var resume_corrupted := boss_corrupted and state == "game_over"
 	_load_level(level_index)
 	state = "playing"
+	if resume_corrupted:
+		_corrupt_guardian()
 	_say("The lantern remembers the way.",2.0)
 
 func _advance_level() -> void:
@@ -642,6 +761,9 @@ func _advance_dialogue() -> void:
 
 func _start_cutscene(kind: String) -> void:
 	cut_kind = kind
+	cut_sound = 0
+	if kind == "cleanse":
+		music_player.stream_paused = true
 	cut_panel = 0
 	cut_t = 0.0
 	cut_chars = 0.0
@@ -653,13 +775,15 @@ func _cutscene_text() -> String:
 	return String(CUTSCENES[cut_kind][cut_panel])
 
 func _advance_cutscene() -> void:
-	if state != "cutscene":
+	if state != "cutscene" or (cut_kind == "cleanse" and cut_t < 1.5):
 		return
 	var full := _cutscene_text().length()
 	if int(cut_chars) < full:
 		cut_chars = float(full)
 		return
-	_play_sfx("click")
+	if cut_kind != "cleanse":
+		_play_sfx("click")
+	cut_sound = 0
 	cut_panel += 1
 	cut_t = 0.0
 	cut_chars = 0.0
@@ -672,6 +796,11 @@ func _end_cutscene() -> void:
 	if cut_kind == "intro":
 		run_active = false
 		_start_game(0)
+	elif cut_kind == "cleanse":
+		state = "playing"
+		voice_player.stop()
+		_play_level_music(level_index)
+		_say("The Guardian is free. Relight the Great Beacon!",3.0)
 	else:
 		state = "victory"
 
@@ -685,7 +814,7 @@ func _coach(_delta: float) -> void:
 	elif collected >= 1 and not coach_seen.has("dash"):
 		key = "dash"; hint = "Press SHIFT (or K) to dash. You are untouchable for a moment."
 	elif crate_active and not crate_held and player_pos.distance_to(crate_pos) < 120.0 and not coach_seen.has("crate"):
-		key = "crate"; hint = "Press E next to the crate to pick it up, and E again to drop it on the golden plate."
+		key = "crate"; hint = "Hold E next to the crate to carry it. Let go over the golden plate to drop it."
 	elif not hazards.is_empty() and not coach_seen.has("enemy"):
 		for h in hazards:
 			if player_pos.distance_to(h) < 190.0:
@@ -704,6 +833,8 @@ func _end_dialogue() -> void:
 		_start_cutscene("outro")
 		return
 	state = dlg_next_state
+	if state == "playing" and is_boss:
+		hazard_invulnerability = maxf(hazard_invulnerability,1.5)
 	if state == "playing" and message_timer <= 0.0 and level_index != 0:
 		_say("The lantern remembers the way.",1.6)
 
@@ -725,6 +856,8 @@ func _process(delta: float) -> void:
 	elif state == "cutscene":
 		cut_t += delta
 		cut_chars += delta * 42.0
+		if cut_kind == "cleanse":
+			_update_cleanse_sounds()
 		if cut_t >= CUTSCENE_PANEL_TIME and int(cut_chars) >= _cutscene_text().length():
 			_advance_cutscene()
 	if state == "playing":
@@ -767,10 +900,11 @@ func _process(delta: float) -> void:
 			checkpoint_pos = checkpoint_target
 			_spawn_burst(checkpoint_target, Color("#8de4f4"), 24)
 			_say("Checkpoint activated! Your lantern is anchored here.",2.0)
-		if interact_requested:
-			if crate_held:
+		if crate_held:
+			if not _use_held():
 				_drop_crate()
-			elif crate_active and player_pos.distance_to(crate_pos) < 64.0 and not _interact_target_nearby():
+		elif interact_requested:
+			if crate_active and player_pos.distance_to(crate_pos) < 64.0 and not _interact_target_nearby():
 				_pick_up_crate()
 			else:
 				_try_beacon()
@@ -939,7 +1073,7 @@ func _update_hazards(delta: float) -> void:
 			break
 
 func _boss_phase() -> int:
-	return clampi(3 - guardian_health,0,2)
+	return clampi(3 - guardian_health + (1 if boss_corrupted else 0),0,2)
 
 func _reset_boss_attack() -> void:
 	boss_step = "roam"
@@ -950,6 +1084,8 @@ func _reset_boss_attack() -> void:
 	guardian_bolt_cd = 1.2
 	eruptions.clear()
 	eruption_cd = 1.5
+	pools.clear()
+	pool_cd = POOL_INTERVAL
 
 # The fight is a readable loop: ROAM (attacks) -> CHARGE (stands still) -> STUNNED (strike now).
 func _update_guardian(delta: float) -> void:
@@ -960,6 +1096,7 @@ func _update_guardian(delta: float) -> void:
 	var phase := _boss_phase()
 	_update_embers(delta)
 	_update_eruptions(delta)
+	_update_pools(delta)
 	if state != "playing":
 		return
 	match boss_step:
@@ -973,7 +1110,7 @@ func _update_guardian(delta: float) -> void:
 			# No new volley right before the charge, so the pulse can be read on its own.
 			if guardian_bolt_cd <= 0.0 and guardian_attack_cooldown > 0.5:
 				_fire_bolts()
-				guardian_bolt_cd = float(BOSS_VOLLEY_GAP[phase])
+				guardian_bolt_cd = float(BOSS_VOLLEY_GAP[phase]) + (0.4 if boss_corrupted else 0.0)
 			if guardian_attack_cooldown <= 0.0:
 				boss_step = "charge"
 				guardian_warning_timer = float(BOSS_CHARGE_TIME[phase])
@@ -987,6 +1124,7 @@ func _update_guardian(delta: float) -> void:
 				guardian_vulnerable_timer = float(BOSS_STUN_TIME[phase])
 				bolts.clear()
 				eruptions.clear()
+				pools.clear()
 				_spawn_ring(guardian_pos,Color("#c78be8"),guardian_attack_radius,0.5)
 				_spawn_burst(guardian_pos,Color("#c78be8"),28)
 				_shake(5.0,0.3)
@@ -1012,17 +1150,58 @@ func _strike_guardian() -> void:
 	_spawn_ring(guardian_pos,Color("#f4c96b"),130.0,0.7)
 	_spawn_burst(guardian_pos,Color("#f4c96b"),24)
 	_play_sfx("beacon")
+	if guardian_health <= 0 and not boss_corrupted:
+		_corrupt_guardian()
+		_play_cry("scream")
+		_begin_dialogue("corrupted","playing")
+		return
 	if guardian_health <= 0:
 		guardian_active = false
 		embers.clear()
 		_spawn_ring(guardian_pos,Color("#f4d98b"),220.0,1.0)
 		_shake(10.0,0.8)
 		_spawn_burst(guardian_pos,Color("#f4d98b"),60)
-		_say("The Guardian is calmed. Relight the Great Beacon!",2.5)
+		_start_cutscene("cleanse")
+		return
+	if boss_corrupted:
+		_play_cry("groan")
+		_say("The corruption cracks! %d left." % guardian_health,1.6)
 		return
 	_say("Guardian seal broken! %d left." % guardian_health,1.6)
 	if guardian_health == 1:
 		_begin_dialogue("boss_low","playing")
+
+func _corrupt_guardian() -> void:
+	boss_corrupted = true
+	guardian_health = 3
+	guardian_active = true
+	bolts.clear()
+	_reset_boss_attack()
+	lives = mini(MAX_LIVES,lives + 1)
+	lantern_energy = MAX_LANTERN_ENERGY
+	hazard_invulnerability = 2.0
+	music_player.pitch_scale = 0.55
+	_shake(12.0,0.9)
+	_spawn_ring(guardian_pos,Color("#e0485f"),260.0,1.0)
+	_spawn_burst(guardian_pos,Color("#8a1f3a"),50)
+
+func _update_pools(delta: float) -> void:
+	if not boss_corrupted:
+		return
+	if boss_step == "roam":
+		pool_cd -= delta
+		if pool_cd <= 0.0:
+			pool_cd = POOL_INTERVAL
+			pools.append({"pos":guardian_pos + Vector2(0,26),"t":POOL_TIME})
+	for i in range(pools.size() - 1,-1,-1):
+		var pool: Dictionary = pools[i]
+		var pool_pos: Vector2 = pool["pos"]
+		pool["t"] = float(pool["t"]) - delta
+		if float(pool["t"]) <= 0.0:
+			pools.remove_at(i)
+		elif float(pool["t"]) < POOL_TIME - POOL_WARNING and hazard_invulnerability <= 0.0 and dash_timer <= 0.0 and player_pos.distance_to(pool_pos) < POOL_RADIUS:
+			_hit_hazard()
+			return
 
 # Last phase only: the floor erupts where the Keeper is standing, after a short warning.
 func _update_eruptions(delta: float) -> void:
@@ -1159,6 +1338,9 @@ func _check_collectibles() -> void:
 			_play_sfx("collect")
 			_say("Light mote collected!  %d / %d" % [collected,total_motes],1.2)
 
+func _use_held() -> bool:
+	return Input.is_key_pressed(KEY_E) or Input.is_key_pressed(KEY_SPACE) or action_touch >= 0 or action_mouse
+
 func _interact_target_nearby() -> bool:
 	for i in range(switch_positions.size()):
 		if crate_plate and i == 0:
@@ -1198,10 +1380,12 @@ func _pick_up_crate() -> void:
 	crate_pos = player_pos + Vector2(0,-52)
 	_spawn_burst(crate_pos,Color("#c9a875"),8)
 	_play_sfx("collect")
-	_say("Carrying the crate. Press use again to put it down.",1.8)
+	_say("Carrying the crate. Let go of the button to put it down.",1.8)
 
 func _drop_crate() -> void:
 	var order: Array[Vector2] = [last_move_dir]
+	if crate_plate and not switch_activated[0] and player_pos.distance_to(switch_positions[0]) < 62.0:
+		order.push_front(switch_positions[0] - player_pos)
 	for k in range(8):
 		order.append(Vector2.from_angle(TAU * float(k) / 8.0))
 	for d in order:
@@ -1213,22 +1397,26 @@ func _drop_crate() -> void:
 			_spawn_ring(spot,Color("#c9a875"),40.0,0.3)
 			_play_sfx("collect")
 			return
-	_say("No room to set the crate down here.",1.4)
+	if message_timer <= 0.0:
+		_say("No room to set the crate down here.",1.4)
 
 func _update_crate_plate() -> void:
 	if crate_plate and crate_active and not crate_held and not switch_activated.is_empty() and not switch_activated[0] and crate_pos.distance_to(switch_positions[0]) < 48.0:
 		switch_activated[0] = true
-		gate_open = true
+		gate_open = not switch_activated.has(false)
 		_spawn_burst(switch_positions[0], Color("#f4c96b"), 24)
 		_spawn_ring(switch_positions[0], Color("#f4c96b"), 90.0, 0.6)
 		_play_sfx("beacon")
-		_say("Pressure plate engaged by the crate! The gate is open.",2.0)
+		_say("Pressure plate engaged by the crate! The gate is open." if gate_open else "Pressure plate engaged! Wake the remaining seals.",2.0)
 
 func _try_beacon() -> void:
 	_update_crate_plate()
 	for i in range(switch_positions.size()):
 		# The first Grove seal is a crate-operated pressure plate, not a hand switch.
 		if crate_plate and i == 0:
+			if not switch_activated[0] and player_pos.distance_to(switch_positions[0]) < 62.0:
+				_say("This plate needs the weight of the crate.",1.8)
+				return
 			continue
 		if not switch_activated[i] and player_pos.distance_to(switch_positions[i]) < 62.0:
 			switch_activated[i] = true
@@ -1243,6 +1431,8 @@ func _try_beacon() -> void:
 			if all_active:
 				gate_open = true
 				_say("All seals aligned! The gate is open.",2.0)
+			elif crate_plate and not switch_activated[0] and switch_activated.count(false) == 1:
+				_say("Seal activated! Now put the crate on the square plate.",1.8)
 			else:
 				_say("Seal activated! Find the remaining switch.",1.8)
 			return
@@ -1259,7 +1449,7 @@ func _try_beacon() -> void:
 		_say("The beacon needs %d more mote(s)." % (total_motes-collected),1.8)
 		return
 	if not gate_open:
-		_say("Activate every golden seal to open the gate.",1.8)
+		_say("Activate every golden seal and plate to open the gate.",1.8)
 		return
 	if is_boss and guardian_health > 0:
 		_say("The Guardian still guards the Great Beacon. Break its three seals!",2.0)
@@ -1309,6 +1499,8 @@ func _say(value: String,duration: float) -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION:
 		mouse_pos = event.position
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		action_mouse = false
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_F11 or (event.keycode == KEY_ENTER and event.alt_pressed):
 			_toggle_fullscreen()
@@ -1372,6 +1564,7 @@ func _input(event: InputEvent) -> void:
 			return
 		if not _handle_ui_click(event.position) and state == "playing" and event.position.x > 850 and event.position.y > 500:
 			interact_requested = true
+			action_mouse = true
 
 func _touch_direction(point: Vector2) -> Vector2:
 	var center := Vector2(165,575)
@@ -1636,7 +1829,7 @@ func _guide_goal() -> void:
 	UIArt.box(self,Rect2(208,426,860,140),"chip")
 	UIArt.text(self,"STAYING ALIVE",Vector2(232,452),15,UIArt.GOLD,0,true,false)
 	for i in range(3):
-		UIArt.lantern(self,Vector2(246.0 + float(i) * 34.0,486),true,animation_time,1.0)
+		UIArt.lantern(self,Vector2(246.0 + float(i) * 34.0,486),true,animation_time,1.0,UIArt.HP)
 	UIArt.wrapped(self,"You have 3 lantern lives. A hit sends you back to your checkpoint.",Vector2(340,472),700,14,UIArt.TEXT,0,2)
 	UIArt.bar(self,Rect2(232,512,150,12),0.7,UIArt.GOLD)
 	UIArt.wrapped(self,"Lantern energy slowly fades. Dashing spends it, motes refill it. Run dry and you lose a life.",Vector2(396,508),660,14,UIArt.TEXT,0,2)
@@ -1646,7 +1839,7 @@ func _guide_controls() -> void:
 	UIArt.text(self,"KEYBOARD",Vector2(208,236),16,UIArt.GOLD,0,true,false)
 	var rows := [
 		[["W","A","S","D"], "MOVE", "Arrow keys work too."],
-		[["E","SPACE"], "USE", "Wake seals, light beacons, strike the Guardian, pick up or put down crates."],
+		[["E","SPACE"], "USE", "Wake seals, light beacons, strike the Guardian. Hold to carry a crate."],
 		[["SHIFT","K"], "DASH", "A quick burst that passes through enemies. Costs a little energy, short cooldown."],
 		[["ESC"], "PAUSE", "Pause, resume or restart the level."],
 		[["F11"], "FULLSCREEN", "Toggle fullscreen (Alt+Enter also works)."]
@@ -1708,8 +1901,8 @@ func _guide_items() -> void:
 		["secret","SECRET MEMORY","A hidden golden mote off the main path. Worth 300 bonus points."],
 		["speed","SPEED BOOST (blue)","Move faster for 7 seconds. Great for beating vents and the par time."],
 		["shield","SHIELD (purple)","Absorbs the next hit you take, for up to 8 seconds."],
-		["crate","CRATE","Push it, or press USE to pick it up and put it down again. Slows you a little while carried."],
-		["plate","PRESSURE PLATE","Drop a crate on it to open a gate. Seen in the first region."],
+		["crate","CRATE","Push it, or hold USE to carry it and let go to put it down. Slows you a little while carried."],
+		["plate","PRESSURE PLATE","A square marker that only the crate can press. Needed to open the gate."],
 		["seal","GOLDEN SEAL","Press USE next to it. Wake every seal to open the red gate."],
 		["checkpoint","CHECKPOINT","Touch it to save your respawn spot after a hit."]
 	]
@@ -1817,6 +2010,12 @@ func _draw_world() -> void:
 		draw_rect(gate_rect,Color(0.4,0.8,0.65,0.12))
 	for switch_index in range(switch_positions.size()):
 		var seal_color := Color("#65d6b0") if switch_activated[switch_index] else Color("#f4c96b")
+		if crate_plate and switch_index == 0:
+			var plate_pos := switch_positions[0]
+			draw_rect(Rect2(plate_pos - Vector2(28,28),Vector2(56,56)),Color(seal_color,0.20))
+			draw_rect(Rect2(plate_pos - Vector2(28,28),Vector2(56,56)),seal_color,false,3.0)
+			draw_rect(Rect2(plate_pos - Vector2(14,14),Vector2(28,28)),seal_color,false,2.0)
+			continue
 		draw_circle(switch_positions[switch_index],25,Color(seal_color,0.20))
 		draw_circle(switch_positions[switch_index],12,seal_color)
 		draw_arc(switch_positions[switch_index],31,0,TAU,32,seal_color,2.0)
@@ -1857,6 +2056,8 @@ func _draw_world() -> void:
 		draw_circle(item["pos"],19,Color(power_color,0.22))
 		draw_circle(item["pos"],10,power_color)
 	if is_boss:
+		if boss_corrupted and guardian_health > 0:
+			draw_rect(WORLD_RECT,Color(0.16,0.0,0.05,0.35))
 		var arena_pulse := 0.5 + 0.5 * sin(animation_time * 1.5)
 		draw_arc(beacon_pos,150.0,0,TAU,64,Color("#c78be8",0.10 + 0.10 * arena_pulse),3.0)
 		draw_arc(beacon_pos,128.0,animation_time * 0.3,animation_time * 0.3 + TAU * 0.75,40,Color("#f6c96b",0.12),2.0)
@@ -1878,6 +2079,12 @@ func _draw_world() -> void:
 			shadow.append(hazard_ground + Vector2(0,22) + Vector2(cos(ang) * 17.0 * sh,sin(ang) * 6.0 * sh))
 		draw_colored_polygon(shadow,Color(0.0,0.0,0.03,0.38))
 		CharacterArt.draw_enemy(self,enemy_kind,hazard,animation_time + float(enemy_index),look,blink,enemy_tint)
+	for pool in pools:
+		var pool_pos: Vector2 = pool["pos"]
+		var grow := clampf((POOL_TIME - float(pool["t"])) / POOL_WARNING,0.0,1.0)
+		var pool_alpha := clampf(float(pool["t"]) / 0.6,0.0,1.0)
+		draw_circle(pool_pos,POOL_RADIUS * grow,Color(0.07,0.0,0.04,0.85 * pool_alpha))
+		draw_arc(pool_pos,POOL_RADIUS,0,TAU,36,Color("#e0485f",0.8 * pool_alpha),2.0)
 	for ember in embers:
 		UIArt.mote(self,ember + Vector2(0,sin(animation_time * 3.0) * 3.0),11.0,Color("#fff1bd"))
 	for e in eruptions:
@@ -1886,11 +2093,11 @@ func _draw_world() -> void:
 		draw_circle(ep,ERUPTION_RADIUS * fill,Color("#dc83e8",0.28))
 		draw_arc(ep,ERUPTION_RADIUS,0,TAU,40,Color("#ef9df1",0.9),2.0)
 	if is_boss and guardian_health > 0:
-		CharacterArt.draw_guardian(self,guardian_pos + Vector2(0,sin(animation_time * 2.0) * 3.0),animation_time,guardian_vulnerable_timer > 0.0)
+		CharacterArt.draw_guardian(self,guardian_pos + Vector2(0,sin(animation_time * 2.0) * 3.0),animation_time,guardian_vulnerable_timer > 0.0,1.0 if boss_corrupted else 0.0)
 		var gp := guardian_pos + Vector2(0,sin(animation_time * 2.0) * 3.0)
 		var bar_y := -74.0 if gp.y > 205.0 else 52.0
-		UIArt.bar(self,Rect2(gp.x - 46.0,gp.y + bar_y,92,10),float(guardian_health) / 3.0,Color("#d29bf0"))
-		_center_text("GUARDIAN",gp + Vector2(0,bar_y - 6.0),12,Color("#f5dca2"))
+		UIArt.bar(self,Rect2(gp.x - 46.0,gp.y + bar_y,92,10),float(guardian_health) / 3.0,Color("#e0485f") if boss_corrupted else Color("#d29bf0"))
+		_center_text("CORRUPTED GUARDIAN" if boss_corrupted else "GUARDIAN",gp + Vector2(0,bar_y - 6.0),12,Color("#f5dca2"))
 		if guardian_vulnerable_timer > 0.0:
 			var near := player_pos.distance_to(guardian_pos) < 112.0
 			draw_arc(gp,112.0,0,TAU,48,Color("#f4c96b",0.8 if near else 0.35),3.0)
@@ -1901,6 +2108,8 @@ func _draw_world() -> void:
 			_center_text("MOVE AWAY!",guardian_pos+Vector2(0,72),16,Color("#ffd0f2"))
 		elif guardian_vulnerable_timer > 0.0:
 			draw_circle(guardian_pos,58,Color("#f4d98b",0.18))
+	elif is_boss and boss_corrupted:
+		CharacterArt.draw_guardian(self,beacon_pos + Vector2(-115,20),animation_time,true)
 	for bolt in bolts:
 		var bp: Vector2 = bolt["pos"]
 		var bv: Vector2 = bolt["vel"]
@@ -1957,7 +2166,7 @@ func _draw_hud() -> void:
 	UIArt.text(self,"GUARDIAN SEALS" if is_boss else "LIGHT MOTES",Vector2(58,35),12,UIArt.MUTED,0,true,false)
 	UIArt.text(self,"%d / 3" % (3-guardian_health) if is_boss else "%d / %d" % [collected,total_motes],Vector2(300,39),22,UIArt.GOLD,2,true)
 	for i in range(maxi(3,lives)):
-		UIArt.lantern(self,Vector2(42.0+float(i)*26.0,56),i < lives,animation_time,0.8)
+		UIArt.lantern(self,Vector2(42.0+float(i)*26.0,56),i < lives,animation_time,0.8,UIArt.HP)
 	var dash_ready := dash_cooldown <= 0.0 and lantern_energy > DASH_COST
 	UIArt.text(self,"DASH",Vector2(134,61),11,Color("#9fdcf5") if dash_ready else UIArt.MUTED,0,true,false)
 	UIArt.bar(self,Rect2(170,50,128,12),1.0 - dash_cooldown / DASH_COOLDOWN,Color("#9fdcf5") if dash_ready else Color("#4b6b80"))
@@ -2194,9 +2403,9 @@ func _draw_crate() -> void:
 	if state == "playing":
 		var tip := ""
 		if held:
-			tip = "USE: put down"
+			tip = "LET GO: put down"
 		elif player_pos.distance_to(c) < 64.0 and not _interact_target_nearby():
-			tip = "USE: pick up"
+			tip = "HOLD USE: carry"
 		if tip != "":
 			var tw := UIArt.text_width(tip,13,true) + 18.0
 			var trans := Rect2(c + Vector2(-tw * 0.5,-62.0 if not held else -64.0),Vector2(tw,22))

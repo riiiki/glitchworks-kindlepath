@@ -145,6 +145,8 @@ static func _ground(c: CanvasItem, y: float, col: Color) -> void:
 static func draw(c: CanvasItem, kind: String, panel: int, t: float, anim: float) -> void:
 	if kind == "intro":
 		_intro(c, panel, t, anim)
+	elif kind == "cleanse":
+		_cleanse(c, panel, t, anim)
 	else:
 		_outro(c, panel, t, anim)
 	# Cinematic letterbox bars sit on top of the scene.
@@ -203,6 +205,53 @@ static func _intro(c: CanvasItem, panel: int, t: float, anim: float) -> void:
 			if a > 0.0:
 				c.draw_set_transform(Vector2(0, 0), 0.0, Vector2.ONE)
 				UIArt.glow_title(c, "LANTERN KEEPER", Vector2(640, 215), 68, Color(1.0, 0.86, 0.5, a), anim)
+
+
+static func _cleanse(c: CanvasItem, panel: int, t: float, anim: float) -> void:
+	var stages := [1.0, 0.85, 0.45, 0.2, 0.0]
+	var spots := [Vector2(820, 380), Vector2(820, 400), Vector2(805, 412), Vector2(750, 405), Vector2(720, 390)]
+	var pain := [0.5, 1.0, 0.7, 0.0]
+	var k := clampf(t / 5.0, 0.0, 1.0)
+	var corrupt := lerpf(float(stages[panel]), float(stages[panel + 1]), k)
+	var light := 1.0 - corrupt
+	var hurt := float(pain[panel]) * (0.55 + 0.45 * sin(t * 2.6))
+	var from_spot: Vector2 = spots[panel]
+	var to_spot: Vector2 = spots[panel + 1]
+	var body := from_spot.lerp(to_spot, k) + Vector2(sin(t * 43.0), cos(t * 37.0)) * 6.0 * hurt
+	var hand := Vector2(478, 474)
+	_sky(c, Color("#12040c").lerp(Color("#2a2f5c"), light), Color("#3a0a1c").lerp(Color("#d98a5a"), light))
+	_stars(c, anim, 0.7 * light)
+	_ridge(c, 560.0, 100.0, 5, Color("#14060e").lerp(Color("#33305a"), light))
+	c.draw_rect(Rect2(0, 500, W, BOT - 500.0), Color("#0c0409").lerp(Color("#3a3154"), light))
+	_rays(c, body, light * (0.6 + 0.4 * hurt), anim)
+	for i in range(22):
+		var drift := fposmod(t * 0.45 + _rng(i), 1.0)
+		var dir := Vector2.from_angle(TAU * _rng(i + 20))
+		var strength := (1.0 - drift) * clampf(corrupt + hurt * 0.5, 0.0, 1.0)
+		c.draw_circle(body + dir * (50.0 + drift * 280.0) + Vector2(0, -70.0 * drift), 4.0 + 14.0 * (1.0 - drift), Color(0.10, 0.0, 0.05, 0.75 * strength))
+	if panel >= 2:
+		var reach := Vector2(640, 428)
+		if panel == 2:
+			reach = (body + Vector2(-40, 25)).lerp(reach, k)
+		else:
+			reach = reach.lerp(body + Vector2(-40, 45), clampf((t - 3.0) / 1.5, 0.0, 1.0))
+		c.draw_line(body + Vector2(-30, 20), reach, Color("#4a3568").lerp(Color("#2a0d1c"), corrupt), 18.0)
+	c.draw_set_transform(body, sin(t * 1.3) * 0.05 * hurt, Vector2(2.8, 2.8))
+	CharacterArt.draw_guardian(c, Vector2.ZERO, anim, panel == 3, corrupt)
+	c.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	_hero(c, Vector2(420, 455), false, anim, 2.4)
+	if panel == 2:
+		_gift(c, (body + Vector2(-40, 25)).lerp(Vector2(620, 420), k), 0.5 + 0.5 * k, anim)
+	elif panel == 3:
+		var given := clampf(t / 3.0, 0.0, 1.0)
+		_gift(c, Vector2(620, 420).lerp(hand, given), 1.0 + given, anim)
+
+
+static func _gift(c: CanvasItem, p: Vector2, glow: float, anim: float) -> void:
+	var beat := 1.0 + sin(anim * 5.0) * 0.08
+	c.draw_circle(p, 110.0 * glow * beat, Color(1.0, 0.85, 0.5, 0.08))
+	c.draw_circle(p, 60.0 * glow * beat, Color(1.0, 0.88, 0.55, 0.14))
+	UIArt.mote(c, p, 16.0, Color("#fff0b0"))
 
 
 static func _outro(c: CanvasItem, panel: int, t: float, anim: float) -> void:
