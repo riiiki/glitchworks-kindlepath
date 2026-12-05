@@ -58,6 +58,8 @@ const ATTACK_TIME := 0.22
 const COMBO_WINDOW := 0.4
 const ATTACK_RANGE := 78.0
 const ENEMY_HP := [2,3,4]
+const ENEMY_DAMAGE := [10,15,20]
+const HP_REFILL_ON_LIFE_LOST := 60.0
 const ROOM_DOOR_Y := 392.0
 const ROOM_START := Vector2(95,392)
 const ROOM_SLIDE_TIME := 0.35
@@ -265,6 +267,14 @@ var saved_level := 0
 var saved_score := 0
 var saved_time := 0.0
 var saved_lives := 3
+var saved_room := 0
+var saved_energy := MAX_LANTERN_ENERGY
+var saved_level_time := 0.0
+var room_start_score := 0
+var room_start_time := 0.0
+var room_start_level_time := 0.0
+var room_start_energy := MAX_LANTERN_ENERGY
+var save_flash_t := 0.0
 var level_start_score := 0
 var level_start_time := 0.0
 var level_start_lives := 3
@@ -331,6 +341,7 @@ var room_data: Dictionary = {}
 var room_slide := 0.0
 var room_banner_t := 0.0
 var pots: Array[Vector2] = []
+var player_kb := Vector2.ZERO
 var orbs: Array[Dictionary] = []
 
 func _ready() -> void:
@@ -383,6 +394,9 @@ func _load_save() -> void:
 	saved_score = int(save_config.get_value("run","score",0))
 	saved_time = float(save_config.get_value("run","time",0.0))
 	saved_lives = clampi(int(save_config.get_value("run","lives",MAX_LIVES)),1,MAX_LIVES)
+	saved_room = maxi(0,int(save_config.get_value("run","room",0)))
+	saved_energy = clampf(float(save_config.get_value("run","energy",MAX_LANTERN_ENERGY)),0.0,MAX_LANTERN_ENERGY)
+	saved_level_time = maxf(0.0,float(save_config.get_value("run","level_time",0.0)))
 	master_volume = clampf(float(save_config.get_value("settings","volume",0.75)),0.0,1.0)
 	sound_on = bool(save_config.get_value("settings","sound_on",true))
 	music_on = bool(save_config.get_value("settings","music_on",true))
@@ -396,6 +410,9 @@ func _save_game() -> void:
 	save_config.set_value("run","score",saved_score)
 	save_config.set_value("run","time",saved_time)
 	save_config.set_value("run","lives",saved_lives)
+	save_config.set_value("run","room",saved_room)
+	save_config.set_value("run","energy",saved_energy)
+	save_config.set_value("run","level_time",saved_level_time)
 	save_config.set_value("settings","volume",master_volume)
 	save_config.set_value("settings","sound_on",sound_on)
 	save_config.set_value("settings","music_on",music_on)
@@ -767,23 +784,23 @@ func _start_game(index: int = 0) -> void:
 	_load_level(index)
 	_begin_dialogue("r%d_intro" % level_index,"playing")
 
-func _load_level(index: int) -> void:
+func _load_level(index: int,start_room: int = 0,start_time: float = 0.0,start_energy: float = MAX_LANTERN_ENERGY) -> void:
 	level_index = clampi(index,0,LEVELS.size()-1)
-	room_index = 0
 	room_count = _room_count_for(level_index)
+	room_index = clampi(start_room,0,room_count - 1)
 	room_cleared = false
 	room_slide = 0.0
-	room_data = _build_room(level_index,0)
+	room_data = _build_room(level_index,room_index)
 	_apply_room_layout()
-	level_time = 0.0
-	lantern_energy = MAX_LANTERN_ENERGY
+	level_time = start_time
+	lantern_energy = clampf(start_energy,1.0,MAX_LANTERN_ENERGY)
 	shield_timer = 0.0
 	speed_timer = 0.0
 	room_banner_t = 2.2 if room_count > 1 else 0.0
 	level_start_score = run_score
 	level_start_time = total_time
 	level_start_lives = lives
-	_maybe_snapshot_run()
+	_snapshot_room()
 	_play_level_music(level_index)
 
 func _room_count_for(index: int) -> int:
@@ -835,6 +852,7 @@ func _enter_room(next: int) -> void:
 	level_time = keep_time
 	shield_timer = keep_shield
 	speed_timer = keep_speed
+	_snapshot_room()
 	fade_alpha = 0.35
 	room_slide = 1280.0
 	hitstop = ROOM_SLIDE_TIME
@@ -949,6 +967,7 @@ func _apply_room_layout() -> void:
 	combo_timer = 0.0
 	attack_combo = 0
 	hitstop = 0.0
+	player_kb = Vector2.ZERO
 	last_move_dir = Vector2.RIGHT
 	touch_vector = Vector2.ZERO
 	joystick_touch = -1
@@ -959,15 +978,22 @@ func _apply_room_layout() -> void:
 	rings.clear()
 
 # Continue support: the run is snapshotted at the start of every region.
-func _maybe_snapshot_run() -> void:
-	# Replaying an earlier region from Select Level must not overwrite a further-along save.
-	if run_active and level_index < saved_level:
+func _snapshot_room() -> void:
+	room_start_score = run_score
+	room_start_time = total_time
+	room_start_level_time = level_time
+	room_start_energy = lantern_energy
+	if run_active and (level_index < saved_level or (level_index == saved_level and room_index < saved_room)):
 		return
 	run_active = true
 	saved_level = level_index
+	saved_room = room_index
 	saved_score = run_score
 	saved_time = total_time
 	saved_lives = lives
+	saved_energy = lantern_energy
+	saved_level_time = level_time
+	save_flash_t = 1.8
 	_save_game()
 
 func _continue_run() -> void:
@@ -976,15 +1002,19 @@ func _continue_run() -> void:
 	lives = clampi(saved_lives,1,MAX_LIVES)
 	run_score = saved_score
 	total_time = saved_time
-	_load_level(saved_level)
-	_begin_dialogue("r%d_intro" % level_index,"playing")
+	_load_level(saved_level,saved_room,saved_level_time,saved_energy if saved_energy > 0.0 else MAX_LANTERN_ENERGY)
+	if room_index == 0:
+		_begin_dialogue("r%d_intro" % level_index,"playing")
+	else:
+		state = "playing"
+		_say("Welcome back! Continuing from Room %d." % (room_index + 1),2.4)
 
 func _restart_level() -> void:
-	run_score = level_start_score
-	total_time = level_start_time
+	run_score = room_start_score
+	total_time = room_start_time
 	lives = MAX_LIVES
 	var resume_corrupted := boss_corrupted and state == "game_over"
-	_load_level(level_index)
+	_load_level(level_index,room_index,room_start_level_time,maxf(room_start_energy,50.0))
 	state = "playing"
 	if resume_corrupted:
 		_corrupt_guardian()
@@ -1129,7 +1159,7 @@ func _coach(_delta: float) -> void:
 	elif not hazards.is_empty() and not coach_seen.has("enemy"):
 		for h in hazards:
 			if player_pos.distance_to(h) < 190.0:
-				key = "enemy"; hint = "Shadow creatures cost a life. Press J or click to swing - 3 swings in a row is a combo. SHIFT rolls through attacks."
+				key = "enemy"; hint = "Shadow creatures drain your HP. Press J or click to swing - 3 swings in a row is a combo. SHIFT rolls through attacks."
 				break
 	elif collected >= total_motes and room_index >= room_count - 1 and not coach_seen.has("beacon"):
 		key = "beacon"; hint = "All motes found. Wake the seal, then press E at the beacon."
@@ -1197,6 +1227,7 @@ func _process(delta: float) -> void:
 		if lantern_energy <= 0.0 and not energy_empty_penalty_applied:
 			energy_empty_penalty_applied = true
 			_hit_hazard()
+			lantern_energy = HP_REFILL_ON_LIFE_LOST
 		elif lantern_energy > 0.0:
 			energy_empty_penalty_applied = false
 		total_time += delta
@@ -1288,7 +1319,8 @@ func _update_player(delta: float) -> void:
 			break
 	if crate_held:
 		current_speed *= 0.82
-	var movement := direction * current_speed * delta
+	var movement := direction * current_speed * delta + player_kb * delta
+	player_kb = player_kb.move_toward(Vector2.ZERO,delta * 1600.0)
 	if dash_timer > 0.0:
 		dash_timer = maxf(0.0,dash_timer - delta)
 		movement = dash_dir * DASH_SPEED * delta
@@ -1530,7 +1562,10 @@ func _update_hazards(delta: float) -> void:
 			if crate_active and not crate_held and Rect2(base-Vector2(15,15),Vector2(30,30)).intersects(Rect2(crate_pos-Vector2(22,22),Vector2(44,44))):
 				hazards[i] += (hazards[i] - crate_pos).normalized() * delta * 90.0
 		if hazard_invulnerability <= 0.0 and shield_timer <= 0.0 and player_pos.distance_to(hazards[i]) < 34.0:
-			_hit_hazard()
+			var away: Vector2 = (hazards[i] - player_pos).normalized()
+			hazard_stun[i] = 0.3
+			hazard_kb[i] = away * 220.0
+			_damage_player(int(ENEMY_DAMAGE[i % 3]),hazards[i])
 			break
 
 func _boss_phase() -> int:
@@ -1756,6 +1791,24 @@ func _update_bolts(delta: float) -> void:
 			bolts.remove_at(i)
 		else:
 			bolts[i] = b
+
+func _damage_player(amount: int,from_pos: Vector2) -> void:
+	if hazard_invulnerability > 0.0 or state != "playing" or dash_timer > 0.0:
+		return
+	lantern_energy = maxf(0.0,lantern_energy - float(amount))
+	if lantern_energy <= 0.0:
+		energy_empty_penalty_applied = true
+		_hit_hazard()
+		lantern_energy = HP_REFILL_ON_LIFE_LOST
+		return
+	var push := (player_pos - from_pos).normalized()
+	player_kb = push * 420.0
+	hazard_invulnerability = 0.9
+	hit_flash = 0.5
+	_shake(5.0,0.25)
+	_spawn_burst(player_pos,Color("#ed7c91"),12)
+	_spawn_float(player_pos + Vector2(0,-44),"-%d HP" % amount,Color("#ff6b6b"))
+	_play_sfx("damage")
 
 func _hit_hazard() -> void:
 	if hazard_invulnerability > 0.0 or state != "playing" or dash_timer > 0.0:
@@ -2149,6 +2202,7 @@ func _draw() -> void:
 			_draw_vignette()
 			_draw_hud()
 			_draw_room_map()
+			_draw_save_flash()
 			_draw_action_slots()
 			_draw_room_banner()
 			if state == "dialogue": _draw_dialogue()
@@ -2209,7 +2263,7 @@ func _draw_menu() -> void:
 	UIArt.lantern(self,Vector2(640,250),true,animation_time,2.3)
 	_layout_menu()
 	if run_active:
-		_btn("cont","CONTINUE  -  %s" % ("BOSS FIGHT" if bool(LEVELS[saved_level]["boss"]) else "REGION %d" % (saved_level+1)),true)
+		_btn("cont","CONTINUE  -  %s" % ("BOSS FIGHT" if bool(LEVELS[saved_level]["boss"]) else "REGION %d  ROOM %d" % [saved_level+1,saved_room+1]),true)
 	_btn("start","NEW JOURNEY" if run_active else "BEGIN JOURNEY",not run_active)
 	_btn("levels","SELECT LEVEL")
 	_btn("tutorial","HOW TO PLAY")
@@ -2218,7 +2272,7 @@ func _draw_menu() -> void:
 	UIArt.text(self,"WASD / Arrows: move     E / Space: interact     Shift: dash     Esc: pause",Vector2(640,640),14,UIArt.MUTED,1)
 	var status := "Regions unlocked %d / %d     Best score %d" % [unlocked_level+1,LEVELS.size(),best_score]
 	if run_active:
-		status = "Saved run: Region %d     Score %d     Lives %d" % [saved_level+1,saved_score,saved_lives]
+		status = "Saved run: Region %d  Room %d     Score %d     Lives %d" % [saved_level+1,saved_room+1,saved_score,saved_lives]
 	UIArt.text(self,status,Vector2(640,668),14,Color("#c4d0d8"),1)
 
 func _draw_level_preview(i: int,pv: Rect2,available: bool) -> void:
@@ -2327,7 +2381,7 @@ func _guide_goal() -> void:
 	UIArt.text(self,"STAYING ALIVE",Vector2(232,452),15,UIArt.GOLD,0,true,false)
 	for i in range(3):
 		UIArt.lantern(self,Vector2(246.0 + float(i) * 34.0,486),true,animation_time,1.0,UIArt.HP)
-	UIArt.wrapped(self,"You have 3 lantern lives. A hit sends you back to your checkpoint.",Vector2(340,472),700,14,UIArt.TEXT,0,2)
+	UIArt.wrapped(self,"You have 3 lantern lives. Creatures drain HP; traps, bolts and empty HP cost a life and send you to your checkpoint.",Vector2(340,472),700,14,UIArt.TEXT,0,2)
 	UIArt.bar(self,Rect2(232,512,150,12),0.7,Color("#e04545"))
 	UIArt.wrapped(self,"Your red HP bar is lantern energy. It slowly fades. Dashing spends it, motes refill it. Run dry and you lose a life.",Vector2(396,508),660,14,UIArt.TEXT,0,2)
 	UIArt.text(self,"Stars: finish with 2+ lives and some energy left, and under the par time, for 3.",Vector2(232,552),13,Color("#b9d7df"),0,false,false)
@@ -2374,7 +2428,7 @@ func _guide_creatures() -> void:
 	_guide_creature_row(1,300,"STALKER","Hunts you for a few seconds, then retreats to its home spot.","Break line of sight behind a wall, or let it retreat and move on.")
 	_guide_creature_row(2,386,"SENTINEL","Guards one patch of ground and returns home if lured away.","Walk around its territory, or lure it off and dash by.")
 	_guide_creature_row(3,472,"THE GUARDIAN  (final boss)","Fires bolts, then charges a pulse ring and is stunned. Later, the floor erupts under you.","Leave the ring, dash back in and press USE. Pillars block its bolts.")
-	UIArt.text(self,"Touching a creature costs a lantern life. Swing your sword (J) to defeat them, and clear every room to unlock its door.",Vector2(640,576),13,Color("#b9d7df"),1,false,false)
+	UIArt.text(self,"Wisps take 10 HP, stalkers 15, sentinels 20. Swing your sword (J) to defeat them, and clear every room to unlock its door.",Vector2(640,576),13,Color("#b9d7df"),1,false,false)
 
 func _guide_item_cell(pos: Vector2,icon: String,title: String,body: String) -> void:
 	UIArt.box(self,Rect2(pos,Vector2(424,84)),"chip")
@@ -2770,6 +2824,15 @@ func _draw_room_map() -> void:
 		if r == room_count - 1:
 			draw_circle(cell.get_center(),3.0,Color("#fff2b0"))
 
+func _draw_save_flash() -> void:
+	if save_flash_t <= 0.0 or state != "playing":
+		return
+	var a := clampf(save_flash_t / 0.5,0.0,1.0)
+	var spin := animation_time * 6.0
+	var c := Vector2(1236,128)
+	draw_arc(c,8.0,spin,spin + TAU * 0.7,16,Color(UIArt.GOLD,a),2.5)
+	UIArt.text(self,"PROGRESS SAVED",c + Vector2(-16,5),12,Color(UIArt.GOLD,a),2,true,false)
+
 func _draw_action_slots() -> void:
 	if state != "playing" or DisplayServer.is_touchscreen_available():
 		return
@@ -3061,6 +3124,7 @@ func _update_juice(delta: float) -> void:
 	hit_flash = maxf(0.0,hit_flash - delta * 2.4)
 	room_slide = move_toward(room_slide,0.0,delta * 1280.0 / ROOM_SLIDE_TIME)
 	room_banner_t = maxf(0.0,room_banner_t - delta)
+	save_flash_t = maxf(0.0,save_flash_t - delta)
 	fade_alpha = maxf(0.0,fade_alpha - delta * 2.2)
 	for ring in rings:
 		ring["t"] = float(ring["t"]) + delta
