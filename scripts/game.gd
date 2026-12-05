@@ -53,6 +53,22 @@ const POOL_WARNING := 0.8
 const POOL_INTERVAL := 1.1
 const POOL_RADIUS := 34.0
 const DASH_BUTTON := Vector2(950,625)
+const ATTACK_BUTTON := Vector2(980,505)
+const ATTACK_TIME := 0.22
+const COMBO_WINDOW := 0.4
+const ATTACK_RANGE := 78.0
+const ENEMY_HP := [2,3,4]
+const ROOM_DOOR_Y := 392.0
+const ROOM_START := Vector2(95,392)
+const ROOM_SLIDE_TIME := 0.35
+const ROOM_POTS := [Vector2(92,152),Vector2(92,632),Vector2(1188,152),Vector2(1188,632),Vector2(140,152),Vector2(1140,632)]
+const ROOM_TORCHES := [240.0,520.0,760.0,1040.0]
+const ROOM_TEMPLATES := [
+	{"walls":[Rect2(380,220,60,60),Rect2(380,500,60,60),Rect2(840,220,60,60),Rect2(840,500,60,60)], "spawns":[Vector2(640,250),Vector2(640,540),Vector2(1000,392),Vector2(620,392)]},
+	{"walls":[Rect2(520,105,50,190),Rect2(520,490,50,190),Rect2(820,300,50,185)], "spawns":[Vector2(380,250),Vector2(700,560),Vector2(1000,250),Vector2(1000,560)]},
+	{"walls":[Rect2(560,300,160,40),Rect2(560,445,160,40),Rect2(300,160,40,140),Rect2(940,485,40,140)], "spawns":[Vector2(640,392),Vector2(450,560),Vector2(850,220),Vector2(1050,450)]},
+	{"walls":[Rect2(300,105,45,330),Rect2(560,350,45,330),Rect2(820,105,45,330)], "spawns":[Vector2(440,560),Vector2(700,220),Vector2(960,560),Vector2(1100,250)]}
+]
 const WORLD_RECT := Rect2(40, 105, 1200, 575)
 const SAVE_PATH := "user://lantern_keeper_save.cfg"
 const LEVELS := [
@@ -296,6 +312,26 @@ var boss_player: AudioStreamPlayer
 var music_kind := ""
 var music_cache := {}
 var boss_sfx_cache := {}
+var hazard_hp: Array[int] = []
+var hazard_alive: Array[bool] = []
+var hazard_flash: Array[float] = []
+var hazard_kb: Array[Vector2] = []
+var hazard_stun: Array[float] = []
+var attack_requested := false
+var attack_queued := false
+var attack_timer := 0.0
+var combo_timer := 0.0
+var attack_combo := 0
+var attack_dir := Vector2.RIGHT
+var hitstop := 0.0
+var room_index := 0
+var room_count := 1
+var room_cleared := false
+var room_data: Dictionary = {}
+var room_slide := 0.0
+var room_banner_t := 0.0
+var pots: Array[Vector2] = []
+var orbs: Array[Dictionary] = []
 
 func _ready() -> void:
 	font = UIArt.font()
@@ -551,6 +587,12 @@ func _play_sfx(kind: String) -> void:
 			freq = 740.0; dur = 0.9; vol = 0.22
 		"dash":
 			freq = 980.0; dur = 0.1; vol = 0.14
+		"swing":
+			freq = 1250.0; dur = 0.06; vol = 0.1
+		"enemy_hit":
+			freq = 330.0; dur = 0.09; vol = 0.2
+		"enemy_die":
+			freq = 200.0; dur = 0.28; vol = 0.22
 	sfx_player.stream = _make_tone(freq,dur,vol,1)
 	sfx_player.volume_db = linear_to_db(maxf(0.001,master_volume))
 	sfx_player.play()
@@ -727,8 +769,103 @@ func _start_game(index: int = 0) -> void:
 
 func _load_level(index: int) -> void:
 	level_index = clampi(index,0,LEVELS.size()-1)
-	var data: Dictionary = LEVELS[level_index]
+	room_index = 0
+	room_count = _room_count_for(level_index)
+	room_cleared = false
+	room_slide = 0.0
+	room_data = _build_room(level_index,0)
+	_apply_room_layout()
+	level_time = 0.0
+	lantern_energy = MAX_LANTERN_ENERGY
+	shield_timer = 0.0
+	speed_timer = 0.0
+	room_banner_t = 2.2 if room_count > 1 else 0.0
+	level_start_score = run_score
+	level_start_time = total_time
+	level_start_lives = lives
+	_maybe_snapshot_run()
+	_play_level_music(level_index)
+
+func _room_count_for(index: int) -> int:
+	if bool(LEVELS[index]["boss"]):
+		return 1
+	return 2 if index == 0 else 3
+
+func _build_room(index: int,room: int) -> Dictionary:
+	var base: Dictionary = LEVELS[index]
+	if room >= room_count - 1:
+		return base
+	var t: Dictionary = ROOM_TEMPLATES[(index * 2 + room) % ROOM_TEMPLATES.size()]
+	var all_spawns: Array = t["spawns"]
+	var spawns := []
+	for k in range(mini(all_spawns.size(),2 + int(float(base["tier"])))):
+		spawns.append(all_spawns[k])
+	var d := base.duplicate()
+	d["player"] = ROOM_START
+	d["beacon"] = Vector2(-500,-500)
+	d["motes"] = []
+	d["walls"] = t["walls"]
+	d["hazards"] = spawns
+	d["crate_plate"] = false
+	d["seals"] = []
+	d["gate"] = Rect2()
+	d.erase("crate")
+	d.erase("checkpoint")
+	d.erase("secret")
+	d["speed_pu"] = Vector2(-500,-500)
+	d["shield_pu"] = Vector2(-500,-500)
+	d["movers"] = []
+	d["vents"] = []
+	d["mud"] = []
+	d["boss"] = false
+	d["pots"] = ROOM_POTS
+	d["goal"] = "Room %d of %d - defeat every shadow to unlock the door." % [room + 1,room_count]
+	return d
+
+func _enter_room(next: int) -> void:
+	var keep_energy := lantern_energy
+	var keep_time := level_time
+	var keep_shield := shield_timer
+	var keep_speed := speed_timer
+	room_index = next
+	room_cleared = false
+	room_data = _build_room(level_index,next)
+	_apply_room_layout()
+	lantern_energy = keep_energy
+	level_time = keep_time
+	shield_timer = keep_shield
+	speed_timer = keep_speed
+	fade_alpha = 0.35
+	room_slide = 1280.0
+	hitstop = ROOM_SLIDE_TIME
+	room_banner_t = 2.2
+	for h in hazards:
+		_spawn_ring(h,Color("#c9b6ff"),60.0,0.6)
+		_spawn_burst(h,Color("#8a6fbd"),12)
+	if room_index >= room_count - 1:
+		_say(String(room_data["goal"]),3.0)
+	else:
+		_say("The doors seal behind you. Defeat every shadow!",2.4)
+
+func _update_room() -> void:
+	if room_index >= room_count - 1:
+		return
+	if not room_cleared:
+		if not hazard_alive.has(true):
+			room_cleared = true
+			_say("Room cleared! The door is open.",2.0)
+			_spawn_ring(Vector2(1228,ROOM_DOOR_Y),LEVELS[level_index]["accent"],120.0,0.8)
+			_play_sfx("beacon")
+	elif player_pos.x > 1188.0 and absf(player_pos.y - ROOM_DOOR_Y) < 46.0:
+		_enter_room(room_index + 1)
+
+func _apply_room_layout() -> void:
+	var data: Dictionary = room_data
 	player_pos = data["player"]
+	pots.clear()
+	for pot in data.get("pots",[]):
+		pots.append(pot)
+	orbs.clear()
 	beacon_pos = data["beacon"]
 	motes.clear()
 	for value in data["motes"]:
@@ -739,10 +876,19 @@ func _load_level(index: int) -> void:
 	hazards.clear()
 	for value in data["hazards"]:
 		hazards.append(value)
+	hazard_hp.clear()
+	hazard_alive.clear()
+	hazard_flash.clear()
+	hazard_kb.clear()
+	hazard_stun.clear()
+	for hi in range(hazards.size()):
+		hazard_hp.append(int(ENEMY_HP[hi % 3]))
+		hazard_alive.append(true)
+		hazard_flash.append(0.0)
+		hazard_kb.append(Vector2.ZERO)
+		hazard_stun.append(0.0)
 	total_motes = motes.size()
 	collected = 0
-	level_time = 0.0
-	lantern_energy = MAX_LANTERN_ENERGY
 	energy_empty_penalty_applied = false
 	is_boss = bool(data["boss"])
 	guardian_health = 3 if is_boss else 0
@@ -760,8 +906,6 @@ func _load_level(index: int) -> void:
 	ember_next = 0
 	checkpoint_pos = player_pos
 	powerup_timer = 0.0
-	shield_timer = 0.0
-	speed_timer = 0.0
 	# Puzzle layout, hazards and gadgets are all described by the level data.
 	crate_plate = bool(data["crate_plate"])
 	switch_positions.clear()
@@ -799,6 +943,12 @@ func _load_level(index: int) -> void:
 	dash_timer = 0.0
 	dash_cooldown = 0.0
 	dash_requested = false
+	attack_requested = false
+	attack_queued = false
+	attack_timer = 0.0
+	combo_timer = 0.0
+	attack_combo = 0
+	hitstop = 0.0
 	last_move_dir = Vector2.RIGHT
 	touch_vector = Vector2.ZERO
 	joystick_touch = -1
@@ -807,11 +957,6 @@ func _load_level(index: int) -> void:
 	fade_alpha = 1.0
 	floaters.clear()
 	rings.clear()
-	level_start_score = run_score
-	level_start_time = total_time
-	level_start_lives = lives
-	_maybe_snapshot_run()
-	_play_level_music(level_index)
 
 # Continue support: the run is snapshotted at the start of every region.
 func _maybe_snapshot_run() -> void:
@@ -878,7 +1023,7 @@ func _calculate_stars() -> int:
 	var stars := 1
 	if lives >= 2 and lantern_energy >= 25.0:
 		stars += 1
-	if level_time <= float(LEVELS[level_index]["par"]):
+	if level_time <= float(LEVELS[level_index]["par"]) + 30.0 * float(room_count - 1):
 		stars += 1
 	return stars
 
@@ -978,15 +1123,15 @@ func _coach(_delta: float) -> void:
 	if not coach_seen.has("move"):
 		key = "move"; hint = "Move with WASD or the joystick. Collect the glowing light motes."
 	elif collected >= 1 and not coach_seen.has("dash"):
-		key = "dash"; hint = "Press SHIFT (or K) to dash. You are untouchable for a moment."
+		key = "dash"; hint = "Press SHIFT (or K) to roll. You are untouchable while rolling."
 	elif crate_active and not crate_held and player_pos.distance_to(crate_pos) < 120.0 and not coach_seen.has("crate"):
 		key = "crate"; hint = "Hold E next to the crate to carry it. Let go over the golden plate to drop it."
 	elif not hazards.is_empty() and not coach_seen.has("enemy"):
 		for h in hazards:
 			if player_pos.distance_to(h) < 190.0:
-				key = "enemy"; hint = "Shadow creatures cost a life. Dodge them, or dash through. See HOW TO PLAY for details."
+				key = "enemy"; hint = "Shadow creatures cost a life. Press J or click to swing - 3 swings in a row is a combo. SHIFT rolls through attacks."
 				break
-	elif collected >= total_motes and not coach_seen.has("beacon"):
+	elif collected >= total_motes and room_index >= room_count - 1 and not coach_seen.has("beacon"):
 		key = "beacon"; hint = "All motes found. Wake the seal, then press E at the beacon."
 	if key != "":
 		coach_seen[key] = true
@@ -1041,7 +1186,9 @@ func _process(delta: float) -> void:
 			_update_cleanse_sounds()
 		if cut_t >= CUTSCENE_PANEL_TIME and int(cut_chars) >= _cutscene_text().length():
 			_advance_cutscene()
-	if state == "playing":
+	if state == "playing" and hitstop > 0.0:
+		hitstop = maxf(0.0,hitstop - delta)
+	elif state == "playing":
 		level_time += delta
 		lantern_energy = maxf(0.0, lantern_energy - delta * 1.35)
 		powerup_timer = maxf(0.0, powerup_timer - delta)
@@ -1075,6 +1222,8 @@ func _process(delta: float) -> void:
 			_play_sfx("collect")
 		_check_collectibles()
 		_check_powerups()
+		_update_orbs(delta)
+		_update_room()
 		_coach(delta)
 		if not checkpoint_reached and player_pos.distance_to(checkpoint_target) < 38.0:
 			checkpoint_reached = true
@@ -1114,7 +1263,25 @@ func _update_player(delta: float) -> void:
 		_spawn_burst(player_pos, Color("#bfe9ff"), 10)
 		_spawn_ring(player_pos, Color("#bfe9ff"), 46.0, 0.3)
 	dash_requested = false
+	combo_timer = maxf(0.0,combo_timer - delta)
+	if attack_requested:
+		attack_requested = false
+		if crate_held or dash_timer > 0.0:
+			pass
+		elif attack_timer > 0.0:
+			attack_queued = true
+		else:
+			_start_attack()
+	if attack_timer > 0.0:
+		attack_timer = maxf(0.0,attack_timer - delta)
+		if attack_timer <= 0.0:
+			combo_timer = COMBO_WINDOW
+			if attack_queued:
+				attack_queued = false
+				_start_attack()
 	var current_speed := PLAYER_SPEED * (1.45 if speed_timer > 0.0 else 1.0)
+	if attack_timer > 0.0:
+		current_speed *= 0.3
 	for zone in mud_zones:
 		if zone.has_point(player_pos):
 			current_speed *= 0.55
@@ -1159,6 +1326,95 @@ func _update_player(delta: float) -> void:
 				next_pos = player_pos
 	player_pos = next_pos
 
+func _start_attack() -> void:
+	attack_combo = (attack_combo + 1) % 3 if combo_timer > 0.0 else 0
+	combo_timer = 0.0
+	attack_timer = ATTACK_TIME
+	attack_dir = last_move_dir
+	var lunge := player_pos + attack_dir * (18.0 if attack_combo == 2 else 10.0)
+	if not _position_blocked(lunge,true):
+		player_pos = lunge
+	_play_sfx("swing")
+	_resolve_attack()
+
+func _resolve_attack() -> void:
+	var finisher := attack_combo == 2
+	var damage := 2 if finisher else 1
+	var landed := false
+	for i in range(hazards.size()):
+		if not hazard_alive[i]:
+			continue
+		var rel: Vector2 = hazards[i] - player_pos
+		if rel.length() > ATTACK_RANGE + 15.0:
+			continue
+		if rel.length() > 26.0 and rel.normalized().dot(attack_dir) < 0.2:
+			continue
+		landed = true
+		hazard_hp[i] -= damage
+		hazard_flash[i] = 1.0
+		hazard_stun[i] = 0.45
+		var push_dir := rel.normalized() if rel.length() > 1.0 else attack_dir
+		hazard_kb[i] = push_dir * (460.0 if finisher else 280.0)
+		_spawn_burst(hazards[i],Color("#fff1bd"),8)
+		_spawn_float(hazards[i] + Vector2(0,-30),str(damage),Color("#fff1bd") if not finisher else Color("#f6c96b"))
+		if hazard_hp[i] <= 0:
+			_kill_enemy(i)
+	for pot_i in range(pots.size() - 1,-1,-1):
+		var prel: Vector2 = pots[pot_i] - player_pos
+		if prel.length() < ATTACK_RANGE and (prel.length() < 30.0 or prel.normalized().dot(attack_dir) > 0.2):
+			landed = true
+			_break_pot(pot_i)
+	if is_boss and guardian_health > 0:
+		var grel := guardian_pos - player_pos
+		if grel.length() < 112.0 and (grel.length() < 40.0 or grel.normalized().dot(attack_dir) > 0.0):
+			landed = true
+			if boss_step == "stunned":
+				_strike_guardian()
+			else:
+				_spawn_burst(guardian_pos,Color("#c78be8"),6)
+				_spawn_float(guardian_pos + Vector2(0,-60),"BLOCKED",Color("#c78be8"))
+	if landed:
+		hitstop = 0.09 if finisher else 0.05
+		_shake(5.0 if finisher else 2.5,0.15)
+		_play_sfx("enemy_hit")
+
+func _kill_enemy(i: int) -> void:
+	var at: Vector2 = hazards[i]
+	hazard_alive[i] = false
+	_spawn_burst(at,Color("#c9b6ff"),26)
+	_spawn_ring(at,Color("#fff1bd"),70.0,0.4)
+	_spawn_float(at + Vector2(0,-44),"+50",Color("#f6c96b"))
+	run_score += 50
+	lantern_energy = minf(MAX_LANTERN_ENERGY,lantern_energy + 8.0)
+	hazards[i] = Vector2(-10000,-10000)
+	_play_sfx("enemy_die")
+	if randf() < 0.35:
+		orbs.append({"pos":at,"t":0.0})
+
+func _break_pot(i: int) -> void:
+	var at: Vector2 = pots[i]
+	pots.remove_at(i)
+	for k in range(14):
+		var ang := randf() * TAU
+		particles.append({"pos": at + Vector2(0,-6), "vel": Vector2(cos(ang),sin(ang) - 0.6) * randf_range(60.0,170.0), "life": 0.55, "max_life": 0.55, "color": Color("#b7764a") if k % 2 == 0 else Color("#7a4a2e"), "size": randf_range(3.0,6.0)})
+	_spawn_ring(at,Color("#e8c08a"),40.0,0.3)
+	orbs.append({"pos":at,"t":0.0})
+
+func _update_orbs(delta: float) -> void:
+	for i in range(orbs.size() - 1,-1,-1):
+		var orb: Dictionary = orbs[i]
+		orb["t"] = float(orb["t"]) + delta
+		var op: Vector2 = orb["pos"]
+		var gap := player_pos.distance_to(op)
+		if gap < 90.0:
+			orb["pos"] = op.move_toward(player_pos,delta * 220.0)
+		if gap < 26.0:
+			lantern_energy = minf(MAX_LANTERN_ENERGY,lantern_energy + 15.0)
+			_spawn_float(player_pos + Vector2(0,-40),"+15 HP",Color("#ff8f8f"))
+			_spawn_burst(op,Color("#ff8f8f"),10)
+			_play_sfx("collect")
+			orbs.remove_at(i)
+
 func _position_blocked(pos: Vector2, include_dynamic: bool) -> bool:
 	var body := Rect2(pos-Vector2(15,15),Vector2(30,30))
 	if not WORLD_RECT.grow(-20.0).has_point(pos):
@@ -1170,10 +1426,13 @@ func _position_blocked(pos: Vector2, include_dynamic: bool) -> bool:
 		return true
 	if include_dynamic and _hits_mover(body):
 		return true
+	for pot in pots:
+		if body.intersects(Rect2(pot - Vector2(13,13),Vector2(26,26))):
+			return true
 	return false
 
 func _mover_rect(i: int) -> Rect2:
-	var size: Vector2 = LEVELS[level_index]["movers"][i]["size"]
+	var size: Vector2 = room_data["movers"][i]["size"]
 	return Rect2(mover_pos[i] - size * 0.5,size)
 
 func _hits_mover(rect: Rect2) -> bool:
@@ -1183,7 +1442,7 @@ func _hits_mover(rect: Rect2) -> bool:
 	return false
 
 func _update_movers(delta: float) -> void:
-	var defs: Array = LEVELS[level_index]["movers"]
+	var defs: Array = room_data["movers"]
 	if defs.is_empty():
 		return
 	mover_phase += delta
@@ -1205,7 +1464,7 @@ func _vent_state(offset: float) -> int:
 	return 0
 
 func _update_vents() -> void:
-	for vent in LEVELS[level_index]["vents"]:
+	for vent in room_data["vents"]:
 		var d: Dictionary = vent
 		if _vent_state(float(d["offset"])) == 2:
 			var vent_pos: Vector2 = d["pos"]
@@ -1215,13 +1474,34 @@ func _update_vents() -> void:
 
 func _update_hazards(delta: float) -> void:
 	for i in range(hazards.size()):
-		var base: Vector2 = LEVELS[level_index]["hazards"][i]
+		if not hazard_alive[i]:
+			continue
+		hazard_flash[i] = maxf(0.0,hazard_flash[i] - delta * 6.0)
+		if hazard_stun[i] > 0.0:
+			hazard_stun[i] = maxf(0.0,hazard_stun[i] - delta)
+			var kb_step: Vector2 = hazard_kb[i] * delta
+			var kb_body := Rect2(hazards[i] + kb_step - Vector2(15,15),Vector2(30,30))
+			var kb_blocked := not WORLD_RECT.grow(-20.0).has_point(hazards[i] + kb_step)
+			for wall in walls:
+				if kb_body.intersects(wall):
+					kb_blocked = true
+					break
+			if not gate_open and kb_body.intersects(gate_rect):
+				kb_blocked = true
+			if kb_blocked:
+				hazard_kb[i] = Vector2.ZERO
+			else:
+				hazards[i] += kb_step
+			hazard_kb[i] = hazard_kb[i].move_toward(Vector2.ZERO,delta * 1400.0)
+			continue
+		var base: Vector2 = room_data["hazards"][i]
 		var kind := i % 3
-		var tier: float = float(LEVELS[level_index]["tier"])
+		var tier: float = float(room_data["tier"])
 		var patrol_radius := 38.0 + tier * 7.0
 		if kind == 0:
 			# Wisps drift in broad, quick loops.
-			hazards[i] = base + Vector2(sin(hazard_phase * (1.35 + i * 0.08) + i) * patrol_radius * 1.25, cos(hazard_phase * 1.15 + i) * 34.0)
+			var wisp_target := base + Vector2(sin(hazard_phase * (1.35 + i * 0.08) + i) * patrol_radius * 1.25, cos(hazard_phase * 1.15 + i) * 34.0)
+			hazards[i] = hazards[i].move_toward(wisp_target, delta * 170.0)
 		elif kind == 1:
 			# Stalkers alternate between a short chase and a retreat to their home patrol point.
 			var cycle := fposmod(hazard_phase + float(i), 6.0)
@@ -1599,6 +1879,8 @@ func _update_crate_plate() -> void:
 		_say("Pressure plate engaged by the crate! The gate is open." if gate_open else "Pressure plate engaged! Wake the remaining seals.",2.0)
 
 func _try_beacon() -> void:
+	if room_index < room_count - 1:
+		return
 	_update_crate_plate()
 	for i in range(switch_positions.size()):
 		# The first Grove seal is a crate-operated pressure plate, not a hand switch.
@@ -1717,6 +1999,8 @@ func _input(event: InputEvent) -> void:
 			if state == "playing": interact_requested = true
 		elif event.keycode == KEY_SHIFT or event.keycode == KEY_K:
 			if state == "playing": dash_requested = true
+		elif event.keycode == KEY_J:
+			if state == "playing": attack_requested = true
 		elif event.keycode == KEY_ESCAPE:
 			if state == "playing": state = "paused"
 			elif state == "paused": state = "playing"
@@ -1736,6 +2020,8 @@ func _input(event: InputEvent) -> void:
 					touch_vector = _touch_direction(event.position)
 				elif event.position.distance_to(DASH_BUTTON) < 62.0:
 					dash_requested = true
+				elif event.position.distance_to(ATTACK_BUTTON) < 52.0:
+					attack_requested = true
 				elif event.position.x > 820 and event.position.y > 470 and action_touch == -1:
 					action_touch = event.index
 					interact_requested = true
@@ -1754,9 +2040,12 @@ func _input(event: InputEvent) -> void:
 		if state == "cutscene":
 			_advance_cutscene()
 			return
-		if not _handle_ui_click(event.position) and state == "playing" and event.position.x > 850 and event.position.y > 500:
-			interact_requested = true
-			action_mouse = true
+		if not _handle_ui_click(event.position) and state == "playing":
+			if event.position.x > 850 and event.position.y > 500:
+				interact_requested = true
+				action_mouse = true
+			elif event.device != InputEvent.DEVICE_ID_EMULATION:
+				attack_requested = true
 
 func _touch_direction(point: Vector2) -> Vector2:
 	var center := Vector2(165,575)
@@ -1853,11 +2142,15 @@ func _draw() -> void:
 		"credits": _draw_credits()
 		"cutscene": _draw_cutscene()
 		_:
-			draw_set_transform(_shake_offset(),0.0,Vector2.ONE)
+			draw_set_transform(_shake_offset() + Vector2(room_slide,0.0),0.0,Vector2.ONE)
 			_draw_world()
 			EnvironmentArt.draw_lighting(self, WORLD_RECT, player_pos, LEVELS[level_index]["accent"], ambient_phase)
 			draw_set_transform(Vector2.ZERO,0.0,Vector2.ONE)
+			_draw_vignette()
 			_draw_hud()
+			_draw_room_map()
+			_draw_action_slots()
+			_draw_room_banner()
 			if state == "dialogue": _draw_dialogue()
 			elif state == "paused": _draw_pause()
 			elif state == "warp": _draw_warp()
@@ -2043,8 +2336,9 @@ func _guide_controls() -> void:
 	UIArt.text(self,"KEYBOARD",Vector2(208,236),16,UIArt.GOLD,0,true,false)
 	var rows := [
 		[["W","A","S","D"], "MOVE", "Arrow keys work too."],
+		[["J","CLICK"], "ATTACK", "Swing your sword. Press again during a swing to combo - the 3rd hit deals double damage."],
 		[["E","SPACE"], "USE", "Wake seals, light beacons, strike the Guardian. Hold to carry a crate."],
-		[["SHIFT","K"], "DASH", "A quick burst that passes through enemies. Costs a little energy, short cooldown."],
+		[["SHIFT","K"], "ROLL", "Dodge roll - you can't be hit while rolling. Costs a little energy, short cooldown."],
 		[["ESC"], "PAUSE", "Pause, resume or restart the level."],
 		[["F11"], "FULLSCREEN", "Toggle fullscreen (Alt+Enter also works)."]
 	]
@@ -2055,10 +2349,10 @@ func _guide_controls() -> void:
 			x += _key_chip(String(k),Vector2(x,y)) + 6.0
 		UIArt.text(self,String(row[1]),Vector2(366,y + 21),15,UIArt.TEXT,0,true,false)
 		UIArt.wrapped(self,String(row[2]),Vector2(480,y + 14),560,14,Color("#b9d7df"),0,2)
-		y += 48.0
+		y += 40.0
 	UIArt.divider(self,640,500,520)
 	UIArt.text(self,"TOUCH / MOBILE",Vector2(208,526),16,UIArt.GOLD,0,true,false)
-	UIArt.wrapped(self,"Left thumb: virtual joystick to move.   Right side: USE button.   DASH button: bottom right.   Right-click also dashes on desktop.",Vector2(208,554),860,14,UIArt.TEXT,0,3)
+	UIArt.wrapped(self,"Left thumb: virtual joystick to move.   Right side: USE button.   HIT button attacks, DASH button rolls.   On desktop, left-click attacks and right-click rolls.",Vector2(208,554),860,14,UIArt.TEXT,0,3)
 
 func _guide_creature_row(kind: int,y: float,name: String,body: String,tip: String) -> void:
 	var frame := Rect2(208,y,92,80)
@@ -2080,7 +2374,7 @@ func _guide_creatures() -> void:
 	_guide_creature_row(1,300,"STALKER","Hunts you for a few seconds, then retreats to its home spot.","Break line of sight behind a wall, or let it retreat and move on.")
 	_guide_creature_row(2,386,"SENTINEL","Guards one patch of ground and returns home if lured away.","Walk around its territory, or lure it off and dash by.")
 	_guide_creature_row(3,472,"THE GUARDIAN  (final boss)","Fires bolts, then charges a pulse ring and is stunned. Later, the floor erupts under you.","Leave the ring, dash back in and press USE. Pillars block its bolts.")
-	UIArt.text(self,"Touching any creature costs a lantern life. Dashing makes you untouchable for a moment.",Vector2(640,576),13,Color("#b9d7df"),1,false,false)
+	UIArt.text(self,"Touching a creature costs a lantern life. Swing your sword (J) to defeat them, and clear every room to unlock its door.",Vector2(640,576),13,Color("#b9d7df"),1,false,false)
 
 func _guide_item_cell(pos: Vector2,icon: String,title: String,body: String) -> void:
 	UIArt.box(self,Rect2(pos,Vector2(424,84)),"chip")
@@ -2173,8 +2467,11 @@ func _draw_credits() -> void:
 	_btn("back","BACK TO MENU")
 
 func _draw_world() -> void:
-	var data: Dictionary = LEVELS[level_index]
-	EnvironmentArt.draw_environment(self, level_index, WORLD_RECT, data["accent"], ambient_phase)
+	var data: Dictionary = room_data
+	if room_index < room_count - 1:
+		_draw_dungeon_floor()
+	else:
+		EnvironmentArt.draw_environment(self, level_index, WORLD_RECT, data["accent"], ambient_phase)
 	for zone in mud_zones:
 		draw_style_box(UIArt.fill_style(Color(0.10,0.14,0.07,0.80)),zone)
 		draw_rect(zone,Color(data["accent"],0.22),false,2.0)
@@ -2253,6 +2550,15 @@ func _draw_world() -> void:
 			draw_circle(vp,vr+12.0,Color("#ff7a3c",0.22))
 			draw_circle(vp,vr,Color("#ff9a5c",0.88))
 			draw_circle(vp,vr*0.55,Color("#ffe3a8"))
+	if room_index < room_count - 1:
+		_draw_dungeon_frame()
+		_draw_room_doors(data["accent"])
+	for pot in pots:
+		_draw_pot(pot)
+	for orb in orbs:
+		var obp: Vector2 = Vector2(orb["pos"]) + Vector2(0,sin(float(orb["t"]) * 5.0) * 3.0 - 6.0)
+		draw_circle(obp,13.0,Color("#ff6b6b",0.18))
+		_draw_heart(obp,7.0,Color("#ff6b6b"))
 	if crate_active:
 		_draw_crate()
 	for item in powerups:
@@ -2266,6 +2572,8 @@ func _draw_world() -> void:
 		draw_arc(beacon_pos,150.0,0,TAU,64,Color("#c78be8",0.10 + 0.10 * arena_pulse),3.0)
 		draw_arc(beacon_pos,128.0,animation_time * 0.3,animation_time * 0.3 + TAU * 0.75,40,Color("#f6c96b",0.12),2.0)
 	for enemy_index in range(hazards.size()):
+		if not hazard_alive[enemy_index]:
+			continue
 		var hazard_ground: Vector2 = hazards[enemy_index]
 		var enemy_kind := enemy_index % 3
 		var bob_amp := 5.0 if enemy_kind == 0 else (2.5 if enemy_kind == 1 else 1.2)
@@ -2282,7 +2590,12 @@ func _draw_world() -> void:
 			var ang := TAU * float(si) / 16.0
 			shadow.append(hazard_ground + Vector2(0,22) + Vector2(cos(ang) * 17.0 * sh,sin(ang) * 6.0 * sh))
 		draw_colored_polygon(shadow,Color(0.0,0.0,0.03,0.38))
-		CharacterArt.draw_enemy(self,enemy_kind,hazard,animation_time + float(enemy_index),look,blink,enemy_tint)
+		CharacterArt.draw_enemy(self,enemy_kind,hazard,animation_time + float(enemy_index),look,blink,enemy_tint.lerp(Color.WHITE,hazard_flash[enemy_index]))
+		if hazard_flash[enemy_index] > 0.0:
+			draw_circle(hazard,22.0,Color(1.0,1.0,1.0,hazard_flash[enemy_index] * 0.6))
+		var max_hp := int(ENEMY_HP[enemy_kind])
+		if hazard_hp[enemy_index] < max_hp:
+			UIArt.bar(self,Rect2(hazard.x - 18.0,hazard.y - 40.0,36,5),float(hazard_hp[enemy_index]) / float(max_hp),Color("#ed7c91"))
 	for pool in pools:
 		var pool_pos: Vector2 = pool["pos"]
 		var grow := clampf((POOL_TIME - float(pool["t"])) / POOL_WARNING,0.0,1.0)
@@ -2305,7 +2618,7 @@ func _draw_world() -> void:
 		if guardian_vulnerable_timer > 0.0:
 			var near := player_pos.distance_to(guardian_pos) < 112.0
 			draw_arc(gp,112.0,0,TAU,48,Color("#f4c96b",0.8 if near else 0.35),3.0)
-			_center_text("STRIKE!  press USE" if near else "OPEN - get close!",gp + Vector2(0,82 if gp.y <= 205.0 else 64),15,Color("#fff0b0"))
+			_center_text("STRIKE!  attack or USE" if near else "OPEN - get close!",gp + Vector2(0,82 if gp.y <= 205.0 else 64),15,Color("#fff0b0"))
 		if guardian_warning_timer > 0.0:
 			draw_circle(guardian_pos,guardian_attack_radius,Color("#dc83e8",0.10))
 			draw_arc(guardian_pos,guardian_attack_radius,0,TAU,64,Color("#ef9df1",0.9),3.0)
@@ -2326,10 +2639,195 @@ func _draw_world() -> void:
 	draw_arc(beacon_pos,30,0,TAU,48,data["accent"],4.0)
 	draw_rect(Rect2(beacon_pos.x-9,beacon_pos.y-30,18,60),Color("#e7d9a0")); draw_circle(beacon_pos+Vector2(0,-27),10,Color("#fff2b0"))
 	draw_circle(beacon_pos, 72 + sin(animation_time * 2.5) * 5.0, Color(data["accent"], 0.045))
-	CharacterArt.draw_player(self, player_pos, player_moving, animation_time, hazard_invulnerability > 0.0, shield_timer > 0.0)
+	if dash_timer > 0.0:
+		var spin := (1.0 - dash_timer / DASH_TIME) * TAU * (1.0 if dash_dir.x >= 0.0 else -1.0)
+		var shake_now := _shake_offset() + Vector2(room_slide,0.0)
+		draw_set_transform(shake_now + player_pos,spin,Vector2(1.0,0.85))
+		CharacterArt.draw_player(self, Vector2.ZERO, player_moving, animation_time, false, shield_timer > 0.0)
+		draw_set_transform(shake_now,0.0,Vector2.ONE)
+	else:
+		CharacterArt.draw_player(self, player_pos, player_moving, animation_time, hazard_invulnerability > 0.0, shield_timer > 0.0)
+	_draw_swing()
 	_draw_particles()
 	_draw_juice()
 	_draw_mobile_controls()
+
+func _tile_hash(x: int,y: int) -> float:
+	return fposmod(sin(float(x) * 12.9898 + float(y) * 78.233 + float(level_index) * 3.1) * 43758.5453,1.0)
+
+func _draw_dungeon_floor() -> void:
+	var stone := EnvironmentArt.wall_color(level_index).darkened(0.62)
+	draw_rect(WORLD_RECT,stone.darkened(0.35))
+	var tile := 48.0
+	var cols := int(ceil(WORLD_RECT.size.x / tile))
+	var rows := int(ceil(WORLD_RECT.size.y / tile))
+	for ty in range(rows):
+		var shift := tile * 0.5 if ty % 2 == 1 else 0.0
+		for tx in range(-1,cols + 1):
+			var r := Rect2(WORLD_RECT.position + Vector2(float(tx) * tile + shift,float(ty) * tile),Vector2(tile,tile)).grow(-1.5).intersection(WORLD_RECT)
+			if r.size.x <= 0.0 or r.size.y <= 0.0:
+				continue
+			var h := _tile_hash(tx,ty)
+			draw_rect(r,stone.lightened(h * 0.10) if h > 0.5 else stone.darkened((0.5 - h) * 0.18))
+			draw_rect(Rect2(r.position,Vector2(r.size.x,2.0)),Color(1,1,1,0.05))
+			if h > 0.88:
+				var c := r.get_center()
+				draw_polyline(PackedVector2Array([c + Vector2(-12,-8),c + Vector2(-3,-1),c + Vector2(2,-4),c + Vector2(11,7)]),Color(0,0,0,0.35),1.5)
+			elif h < 0.07:
+				draw_circle(r.position + Vector2(10,r.size.y - 8),7.0,Color("#3f5a2c",0.55))
+				draw_circle(r.position + Vector2(18,r.size.y - 5),5.0,Color("#4f6e34",0.45))
+	var accent: Color = LEVELS[level_index]["accent"]
+	draw_arc(WORLD_RECT.get_center(),70.0,0,TAU,48,Color(accent,0.08),3.0)
+	draw_arc(WORLD_RECT.get_center(),52.0,ambient_phase * 0.2,ambient_phase * 0.2 + TAU * 0.6,32,Color(accent,0.06),2.0)
+
+func _draw_dungeon_frame() -> void:
+	var stone := EnvironmentArt.wall_color(level_index)
+	var band := 20.0
+	var top := Rect2(WORLD_RECT.position,Vector2(WORLD_RECT.size.x,band))
+	var bottom := Rect2(Vector2(WORLD_RECT.position.x,WORLD_RECT.end.y - band * 0.6),Vector2(WORLD_RECT.size.x,band * 0.6))
+	var left := Rect2(WORLD_RECT.position,Vector2(band,WORLD_RECT.size.y))
+	var right := Rect2(Vector2(WORLD_RECT.end.x - band,WORLD_RECT.position.y),Vector2(band,WORLD_RECT.size.y))
+	for side in [left,right,bottom]:
+		draw_rect(side,stone.darkened(0.45))
+	draw_rect(top,stone.darkened(0.25))
+	var bw := 40.0
+	for row in range(2):
+		var y := top.position.y + float(row) * 10.0
+		var off := bw * 0.5 if row == 1 else 0.0
+		var bx := top.position.x - off
+		while bx < top.end.x:
+			var brick := Rect2(Vector2(bx,y),Vector2(bw,10)).grow(-1.0).intersection(top)
+			if brick.size.x > 0.0:
+				draw_rect(brick,stone.darkened(0.1) if int(bx / bw) % 3 == 0 else stone.darkened(0.2))
+			bx += bw
+	draw_rect(Rect2(top.position.x,top.end.y,top.size.x,6),Color(0,0,0,0.35))
+	draw_rect(Rect2(left.end.x,top.end.y,6,WORLD_RECT.size.y - band),Color(0,0,0,0.25))
+	draw_rect(Rect2(right.position.x - 6.0,top.end.y,6,WORLD_RECT.size.y - band),Color(0,0,0,0.25))
+	for tx: float in ROOM_TORCHES:
+		var tp := Vector2(tx,top.position.y + 8.0)
+		var flick := 1.0 + 0.12 * sin(animation_time * 11.0 + tx) + 0.06 * sin(animation_time * 17.0 + tx * 0.3)
+		draw_circle(tp + Vector2(0,22),70.0 * flick,Color(1.0,0.62,0.25,0.06))
+		draw_circle(tp + Vector2(0,10),34.0 * flick,Color(1.0,0.7,0.3,0.12))
+		draw_rect(Rect2(tp + Vector2(-4,0),Vector2(8,14)),Color("#4a3426"))
+		draw_rect(Rect2(tp + Vector2(-7,-2),Vector2(14,4)),Color("#6b4a36"))
+		draw_colored_polygon(PackedVector2Array([tp + Vector2(-6,-2),tp + Vector2(0,-14.0 * flick),tp + Vector2(6,-2)]),Color("#ff9a3c"))
+		draw_colored_polygon(PackedVector2Array([tp + Vector2(-3,-2),tp + Vector2(0,-8.0 * flick),tp + Vector2(3,-2)]),Color("#ffe49a"))
+
+func _draw_pot(at: Vector2) -> void:
+	var shadow := PackedVector2Array()
+	for k in range(12):
+		var a := TAU * float(k) / 12.0
+		shadow.append(at + Vector2(cos(a) * 15.0,10.0 + sin(a) * 5.0))
+	draw_colored_polygon(shadow,Color(0,0,0,0.35))
+	var body := PackedVector2Array()
+	for k in range(16):
+		var a := TAU * float(k) / 16.0
+		body.append(at + Vector2(cos(a) * 13.0,sin(a) * 12.0))
+	draw_colored_polygon(body,Color("#a8653d"))
+	draw_polyline(body + PackedVector2Array([body[0]]),Color("#3d2416"),2.0)
+	draw_rect(Rect2(at + Vector2(-8,-17),Vector2(16,6)),Color("#8a4f2e"))
+	draw_rect(Rect2(at + Vector2(-8,-17),Vector2(16,6)),Color("#3d2416"),false,1.5)
+	draw_line(at + Vector2(-11,0),at + Vector2(11,0),Color("#e2b07a",0.6),2.0)
+	draw_circle(at + Vector2(-5,-4),3.0,Color(1,1,1,0.25))
+
+func _draw_room_doors(accent: Color) -> void:
+	for side: int in [0,1]:
+		var x: float = WORLD_RECT.position.x if side == 0 else WORLD_RECT.end.x - 22.0
+		var gap := Rect2(x,ROOM_DOOR_Y - 46.0,22,92)
+		var stone := EnvironmentArt.wall_color(level_index)
+		draw_rect(Rect2(gap.position + Vector2(-6,-14),Vector2(34,14)),stone.lightened(0.15))
+		draw_rect(Rect2(gap.position + Vector2(-6,gap.size.y),Vector2(34,14)),stone.darkened(0.2))
+		draw_rect(gap,Color(0.01,0.01,0.03,0.92))
+		var open: bool = side == 1 and room_cleared
+		if open:
+			var glow := 0.5 + 0.5 * sin(animation_time * 4.0)
+			draw_rect(gap,Color(accent,0.25 + 0.25 * glow))
+			for c in range(3):
+				var cx := gap.position.x - 34.0 - float(c) * 18.0 + fposmod(animation_time * 30.0,18.0)
+				draw_polyline(PackedVector2Array([Vector2(cx,ROOM_DOOR_Y - 10.0),Vector2(cx + 9.0,ROOM_DOOR_Y),Vector2(cx,ROOM_DOOR_Y + 10.0)]),Color(accent,0.5 + 0.4 * glow),3.0)
+		else:
+			for b in range(4):
+				var by := gap.position.y + 10.0 + float(b) * 24.0
+				draw_line(Vector2(gap.position.x,by),Vector2(gap.end.x,by),Color("#7a2a3a"),4.0)
+			draw_line(gap.position + Vector2(11,0),Vector2(gap.position.x + 11,gap.end.y),Color("#a3404f"),3.0)
+
+func _draw_room_map() -> void:
+	if room_count <= 1 or state != "playing" and state != "paused" and state != "dialogue":
+		return
+	var origin := Vector2(60,124)
+	var accent: Color = LEVELS[level_index]["accent"]
+	for r in range(room_count):
+		var cell := Rect2(origin + Vector2(float(r) * 30.0,0),Vector2(20,14))
+		if r > 0:
+			draw_line(cell.position + Vector2(-10,7),cell.position + Vector2(0,7),Color(accent,0.5),2.0)
+		var col := Color(0.05,0.07,0.12,0.85)
+		if r < room_index or (r == room_index and room_cleared):
+			col = Color(UIArt.MINT,0.75)
+		if r == room_index:
+			col = UIArt.GOLD if not room_cleared else UIArt.MINT
+		draw_rect(cell,col)
+		draw_rect(cell,Color(accent,0.8),false,1.5)
+		if r == room_count - 1:
+			draw_circle(cell.get_center(),3.0,Color("#fff2b0"))
+
+func _draw_action_slots() -> void:
+	if state != "playing" or DisplayServer.is_touchscreen_available():
+		return
+	var base := Vector2(56,636)
+	var slots := [["J","SWORD",1.0 - attack_timer / ATTACK_TIME if attack_timer > 0.0 else 1.0,Color("#fff1bd")],["SHIFT","ROLL",1.0 - dash_cooldown / DASH_COOLDOWN,Color("#9fdcf5")]]
+	for i in range(slots.size()):
+		var r := Rect2(base + Vector2(float(i) * 66.0,0),Vector2(58,34))
+		UIArt.box(self,r,"chip")
+		var ready_k: float = slots[i][2]
+		var tint: Color = slots[i][3]
+		draw_rect(Rect2(r.position.x + 4.0,r.end.y - 6.0,(r.size.x - 8.0) * ready_k,3.0),Color(tint,0.9))
+		UIArt.text(self,String(slots[i][1]),r.position + Vector2(29,15),10,tint,1,true,false)
+		UIArt.text(self,String(slots[i][0]),r.position + Vector2(29,27),9,UIArt.MUTED,1,false,false)
+
+func _draw_room_banner() -> void:
+	if room_banner_t <= 0.0 or room_count <= 1 or state != "playing":
+		return
+	var a := clampf(room_banner_t / 0.5,0.0,1.0) * clampf((2.2 - room_banner_t) / 0.3,0.0,1.0)
+	var label := "BEACON CHAMBER" if room_index >= room_count - 1 else "ROOM %d" % (room_index + 1)
+	var accent: Color = LEVELS[level_index]["accent"]
+	draw_rect(Rect2(0,300,1280,70),Color(0.02,0.03,0.07,0.55 * a))
+	draw_rect(Rect2(0,300,1280,2),Color(accent,0.7 * a))
+	draw_rect(Rect2(0,368,1280,2),Color(accent,0.7 * a))
+	UIArt.text(self,label,Vector2(640,346),30,Color(UIArt.GOLD,a),1,true)
+
+func _draw_vignette() -> void:
+	var edge := 90.0
+	for k in range(6):
+		var t := float(k) / 6.0
+		var inset := edge * t
+		draw_rect(Rect2(WORLD_RECT.position + Vector2(inset,inset),WORLD_RECT.size - Vector2(inset,inset) * 2.0),Color(0.02,0.01,0.0,0.07 * (1.0 - t)),false,edge / 6.0)
+	draw_rect(WORLD_RECT,Color(1.0,0.72,0.4,0.035))
+
+func _draw_swing() -> void:
+	if attack_timer <= 0.0:
+		return
+	var k := 1.0 - attack_timer / ATTACK_TIME
+	var finisher := attack_combo == 2
+	var radius := ATTACK_RANGE * (1.15 if finisher else 1.0)
+	var base_angle := attack_dir.angle()
+	var sweep := 1.25
+	var side := -1.0 if attack_combo == 1 else 1.0
+	var arc_from := base_angle - sweep * side
+	var arc_to := arc_from + sweep * 2.0 * side * minf(1.0,k * 1.6)
+	var col := Color("#f6c96b") if finisher else Color("#fff1bd")
+	var alpha := 1.0 - k
+	var center := player_pos + Vector2(0,-6)
+	draw_arc(center,radius,minf(arc_from,arc_to),maxf(arc_from,arc_to),20,Color(col,alpha * 0.9),9.0 if finisher else 6.0)
+	draw_arc(center,radius - 10.0,minf(arc_from,arc_to),maxf(arc_from,arc_to),20,Color(col,alpha * 0.35),5.0)
+	var blade_dir := Vector2.RIGHT.rotated(arc_to)
+	var hilt := center + blade_dir * 14.0
+	var tip := center + blade_dir * (radius - 4.0)
+	draw_line(hilt,tip,Color("#2a2030"),8.0)
+	draw_line(hilt,tip,Color("#dfe8f0"),5.0)
+	draw_line(hilt + blade_dir * 4.0,tip - blade_dir * 4.0,Color(1,1,1,0.9),1.5)
+	var guard := blade_dir.orthogonal() * 9.0
+	draw_line(hilt - guard,hilt + guard,Color("#f2c46d"),4.0)
+	draw_line(center + blade_dir * 4.0,hilt,Color("#6b4a36"),4.0)
 
 func _draw_particles() -> void:
 	for particle in particles:
@@ -2350,13 +2848,16 @@ func _draw_mobile_controls() -> void:
 	draw_circle(ac,62,Color(0.96,0.85,0.55,0.16))
 	draw_arc(ac,62,0,TAU,56,Color(UIArt.GOLD,0.75),3.0)
 	UIArt.text(self,"ACT",ac+Vector2(0,7),20,Color("#fff1bd"),1,true)
+	draw_circle(ATTACK_BUTTON,46,Color(0.96,0.6,0.55,0.14))
+	draw_arc(ATTACK_BUTTON,46,0,TAU,48,Color("#ed7c91",0.8),3.0)
+	UIArt.text(self,"HIT",ATTACK_BUTTON+Vector2(0,6),16,Color("#ffd6dc"),1,true)
 	var is_ready := dash_cooldown <= 0.0 and lantern_energy > DASH_COST
 	draw_circle(DASH_BUTTON,46,Color(0.5,0.8,0.95,0.14))
 	draw_arc(DASH_BUTTON,46,0,TAU,48,Color("#9fdcf5",0.8 if ready else 0.3),3.0)
 	UIArt.text(self,"DASH",DASH_BUTTON+Vector2(0,6),16,Color("#d6f1ff") if is_ready else Color("#6f8799"),1,true)
 
 func _draw_hud() -> void:
-	var data: Dictionary = LEVELS[level_index]
+	var data: Dictionary = room_data
 	var accent: Color = data["accent"]
 
 	# Top band: everything below y=105 belongs to the playfield.
@@ -2392,7 +2893,7 @@ func _draw_hud() -> void:
 	_btn("pause","PAUSE",false,"pause",17)
 	_btn("sound","SOUND",false,"sound_on" if sound_on else "sound_off",17)
 	UIArt.box(self,Rect2(1018,60,242,38),"toast")
-	UIArt.text(self,"BOSS FIGHT" if is_boss else "REGION %d / %d" % [level_index+1,LEVELS.size()],Vector2(1034,79),12,Color("#b8d2df"),0,true,false)
+	UIArt.text(self,"BOSS FIGHT" if is_boss else ("REGION %d  ROOM %d/%d" % [level_index+1,room_index+1,room_count]),Vector2(1034,79),12,Color("#b8d2df"),0,true,false)
 	UIArt.text(self,"TIME %s" % _format_time(total_time),Vector2(1244,79),12,UIArt.GOLD,2,true,false)
 	UIArt.bar(self,Rect2(1032,85,210,8),float(3-guardian_health)/3.0 if is_boss else float(collected)/maxf(1.0,float(total_motes)),UIArt.MINT)
 	if guardian_active and guardian_health > 0:
@@ -2558,6 +3059,8 @@ func _update_juice(delta: float) -> void:
 	if shake_time <= 0.0:
 		shake_power = 0.0
 	hit_flash = maxf(0.0,hit_flash - delta * 2.4)
+	room_slide = move_toward(room_slide,0.0,delta * 1280.0 / ROOM_SLIDE_TIME)
+	room_banner_t = maxf(0.0,room_banner_t - delta)
 	fade_alpha = maxf(0.0,fade_alpha - delta * 2.2)
 	for ring in rings:
 		ring["t"] = float(ring["t"]) + delta
