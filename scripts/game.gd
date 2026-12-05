@@ -455,15 +455,36 @@ func _make_cry(pitch_from: float,pitch_to: float,duration: float,rough: float) -
 	for i in range(count):
 		var x := float(i) / float(count)
 		var time := float(i) / float(rate)
-		var pitch := lerpf(pitch_from,pitch_to,x) * (1.0 + 0.035 * sin(TAU * 5.5 * time) + 0.03 * rough * sin(TAU * 13.0 * time))
+		var pitch := lerpf(pitch_from,pitch_to,x) * (1.0 + 0.035 * sin(TAU * 5.5 * time) + 0.015 * rough * sin(TAU * 7.0 * time))
 		phase += TAU * pitch / float(rate)
 		var sample := 0.0
 		for h in range(weights.size()):
 			sample += sin(phase * float(h + 1)) * weights[h]
 		breath = lerpf(breath,randf_range(-1.0,1.0),0.35)
 		var envelope := minf(1.0,x * 8.0) * pow(1.0 - x,0.8)
-		var tremble := 1.0 - rough * 0.45 * (0.5 + 0.5 * sin(TAU * 17.0 * time))
+		var tremble := 1.0 - rough * 0.15 * (0.5 + 0.5 * sin(TAU * 4.0 * time))
 		mix[i] = (sample * 0.16 * tremble + breath * (0.05 + rough * 0.1)) * envelope
+	return _mix_to_stream(mix,rate)
+
+func _make_roar(pitch_from: float,pitch_to: float,duration: float,grit: float) -> AudioStreamWAV:
+	var rate := 11025
+	var count := int(duration * rate)
+	var mix := PackedFloat32Array()
+	mix.resize(count)
+	var phase := 0.0
+	var lp := 0.0
+	var noise := 0.0
+	for i in range(count):
+		var x := float(i) / float(count)
+		var time := float(i) / float(rate)
+		var pitch := lerpf(pitch_from,pitch_to,x) * (1.0 + 0.02 * sin(TAU * 3.0 * time))
+		phase += pitch / float(rate)
+		var saw := 2.0 * fposmod(phase,1.0) - 1.0
+		var sub := sin(TAU * phase * 0.5)
+		noise = lerpf(noise,randf_range(-1.0,1.0),0.25)
+		lp = lerpf(lp,saw * 0.6 + sub * 0.5 + noise * grit,0.18)
+		var envelope := minf(1.0,x * 5.0) * pow(1.0 - x,1.1)
+		mix[i] = tanh(lp * 2.2) * envelope * 0.45
 	return _mix_to_stream(mix,rate)
 
 func _make_tear() -> AudioStreamWAV:
@@ -492,9 +513,9 @@ func _play_cry(kind: String) -> void:
 		return
 	var player := voice_player
 	match kind:
-		"groan": player.stream = _make_cry(150.0,92.0,2.4,0.45)
-		"scream": player.stream = _make_cry(290.0,150.0,2.4,0.8)
-		"strain": player.stream = _make_cry(118.0,140.0,2.5,1.0)
+		"groan": player.stream = _make_roar(95.0,60.0,2.2,0.35)
+		"scream": player.stream = _make_roar(210.0,70.0,2.4,0.6)
+		"strain": player.stream = _make_roar(80.0,110.0,2.5,0.5)
 		"sigh": player.stream = _make_cry(145.0,84.0,2.2,0.1)
 		"tear":
 			player = sfx_player
@@ -621,6 +642,7 @@ func _make_boss_sfx(kind: String) -> AudioStreamWAV:
 		"volley": dur = 0.35
 		"hit": dur = 0.7
 		"rumble": dur = 2.2
+		"death": dur = 1.4
 	var count := int(dur * float(rate))
 	var mix := PackedFloat32Array()
 	mix.resize(count)
@@ -650,6 +672,10 @@ func _make_boss_sfx(kind: String) -> AudioStreamWAV:
 				phase += TAU * lerpf(70.0,34.0,x) / float(rate)
 				noise = lerpf(noise,randf_range(-1.0,1.0),0.15)
 				s = (sin(phase) * 0.6 + noise * 0.5 * (0.5 + 0.5 * sin(TAU * 9.0 * time))) * minf(1.0,x * 10.0) * pow(1.0 - x,0.7) * 0.6
+			"death":
+				phase += TAU * lerpf(520.0,55.0,sqrt(x)) / float(rate)
+				noise = lerpf(noise,randf_range(-1.0,1.0),0.5)
+				s = (sin(phase) * 0.6 + sin(phase * 1.5) * 0.3 + noise * 0.4 * pow(1.0 - x,4.0)) * pow(1.0 - x,1.2) * 0.6
 		mix[i] = s
 	return _mix_to_stream(mix,rate)
 
@@ -1307,7 +1333,7 @@ func _strike_guardian() -> void:
 	_spawn_ring(guardian_pos,Color("#f4c96b"),130.0,0.7)
 	_spawn_burst(guardian_pos,Color("#f4c96b"),24)
 	_play_sfx("beacon")
-	_play_boss_sfx("hit")
+	_play_boss_sfx("death" if guardian_health <= 0 else "hit")
 	if guardian_health <= 0 and not boss_corrupted:
 		_corrupt_guardian()
 		_play_cry("scream")
@@ -1338,7 +1364,7 @@ func _corrupt_guardian() -> void:
 	lives = mini(MAX_LIVES,lives + 1)
 	lantern_energy = MAX_LANTERN_ENERGY
 	hazard_invulnerability = 2.0
-	_play_boss_sfx("rumble")
+	get_tree().create_timer(1.0).timeout.connect(_play_boss_sfx.bind("rumble"))
 	music_player.stop()
 	_set_music_track("boss2")
 	music_player.pitch_scale = 1.0
