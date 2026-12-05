@@ -227,6 +227,12 @@ var shake_time := 0.0
 var shake_power := 0.0
 var hit_flash := 0.0
 var fade_alpha := 0.0
+const WARP_TIME := 2.8
+const WARP_HOLD := 1.9
+var warp_t := 0.0
+var warp_go := false
+var warp_stars := 1
+var warp_summary := ""
 var floaters: Array = []
 var rings: Array = []
 var dlg_lines: Array = []
@@ -286,6 +292,10 @@ var pools: Array = []
 var pool_cd := POOL_INTERVAL
 var cut_sound := 0
 var voice_player: AudioStreamPlayer
+var boss_player: AudioStreamPlayer
+var music_kind := ""
+var music_cache := {}
+var boss_sfx_cache := {}
 
 func _ready() -> void:
 	font = UIArt.font()
@@ -368,6 +378,9 @@ func _create_audio() -> void:
 	voice_player = AudioStreamPlayer.new()
 	voice_player.bus = "Master"
 	add_child(voice_player)
+	boss_player = AudioStreamPlayer.new()
+	boss_player.bus = "Master"
+	add_child(boss_player)
 
 func _make_tone(frequency: float, duration: float, volume: float = 0.18, wave: int = 0) -> AudioStreamWAV:
 	var rate := 22050
@@ -526,13 +539,128 @@ func _play_level_music(index: int) -> void:
 		return
 	var roots := [110.0, 130.81, 87.31, 103.83, 98.0, 73.42]
 	music_player.stop()
-	if music_player.stream == null:
-		music_player.stream = _make_music()
-	music_player.pitch_scale = float(roots[clampi(index,0,roots.size()-1)]) / 110.0
+	var boss_level := bool(LEVELS[clampi(index,0,LEVELS.size() - 1)]["boss"])
+	_set_music_track("boss" if boss_level else "normal")
+	music_player.pitch_scale = 1.0 if boss_level else float(roots[clampi(index,0,roots.size()-1)]) / 110.0
 	music_player.volume_db = linear_to_db(maxf(0.001,master_volume * 0.5))
 	music_player.stream_paused = not music_on
 	if music_on:
 		music_player.play()
+
+func _set_music_track(kind: String) -> void:
+	if music_kind == kind and music_player.stream != null:
+		return
+	if not music_cache.has(kind):
+		match kind:
+			"boss": music_cache[kind] = _make_boss_music(0.5,false)
+			"boss2": music_cache[kind] = _make_boss_music(0.4,true)
+			_: music_cache[kind] = _make_music()
+	music_kind = kind
+	music_player.stream = music_cache[kind]
+
+# Boss theme: a driving 16-second loop (kick, bass, hats, minor arpeggio, drone).
+# "corrupted" is faster, lower and adds a tritone drone so the last phase feels different.
+func _make_boss_music(beat: float,corrupted: bool) -> AudioStreamWAV:
+	var rate := 11025
+	var count := rate * 16
+	var mix := PackedFloat32Array()
+	mix.resize(count)
+	var roots := [55.0,58.27,55.0,41.2]
+	var colors := [[1.0,1.189,1.498,1.782],[1.0,1.189,1.498,1.682],[1.0,1.189,1.498,1.782],[1.0,1.26,1.498,1.587]]
+	var beats := int(round(16.0 / beat))
+	var per_bar := beats / 4
+	for b in range(beats):
+		var bar := mini(b / per_bar,3)
+		var root: float = roots[bar]
+		var at := int(float(b) * beat * float(rate))
+		var step := int(beat * float(rate))
+		_add_kick(mix,rate,at,0.55 if b % 4 == 0 else 0.4)
+		_add_note(mix,rate,at,beat * 0.9,root * 2.0,0.20,true)
+		_add_hat(mix,rate,at + step / 2,0.05)
+		if b % 4 == 2 or corrupted:
+			_add_hat(mix,rate,at,0.03)
+		for h in range(2):
+			var pick := (b * 2 + h + (bar if corrupted else 0)) % 4
+			_add_note(mix,rate,at + h * step / 2,beat * 0.8,root * 4.0 * float(colors[bar][pick]),0.075,true)
+	for bar in range(4):
+		var root: float = roots[bar]
+		_add_note(mix,rate,bar * rate * 4,5.0,root * 2.0,0.08,false)
+		if corrupted:
+			_add_note(mix,rate,bar * rate * 4,5.0,root * 2.0 * 1.414,0.05,false)
+	var stream := _mix_to_stream(mix,rate)
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = count
+	return stream
+
+func _add_kick(mix: PackedFloat32Array,rate: int,start: int,volume: float) -> void:
+	var total := mix.size()
+	var length := int(0.22 * float(rate))
+	var phase := 0.0
+	for i in range(length):
+		var x := float(i) / float(length)
+		phase += TAU * lerpf(120.0,42.0,minf(1.0,x * 3.0)) / float(rate)
+		mix[(start + i) % total] += sin(phase) * pow(1.0 - x,2.0) * volume
+
+func _add_hat(mix: PackedFloat32Array,rate: int,start: int,volume: float) -> void:
+	var total := mix.size()
+	var length := int(0.05 * float(rate))
+	var last := 0.0
+	for i in range(length):
+		var n := randf_range(-1.0,1.0)
+		mix[(start + i) % total] += (n - last) * pow(1.0 - float(i) / float(length),2.0) * volume
+		last = n
+
+# Boss-only effects: charge whine, pulse boom, shadow volley, strike crash, corruption rumble.
+func _make_boss_sfx(kind: String) -> AudioStreamWAV:
+	var rate := 11025
+	var dur := 0.6
+	match kind:
+		"charge": dur = 1.2
+		"pulse": dur = 0.9
+		"volley": dur = 0.35
+		"hit": dur = 0.7
+		"rumble": dur = 2.2
+	var count := int(dur * float(rate))
+	var mix := PackedFloat32Array()
+	mix.resize(count)
+	var phase := 0.0
+	var noise := 0.0
+	for i in range(count):
+		var x := float(i) / float(count)
+		var time := float(i) / float(rate)
+		var s := 0.0
+		match kind:
+			"charge":
+				phase += TAU * lerpf(110.0,520.0,x * x) / float(rate)
+				s = (sin(phase) + 0.5 * sin(phase * 2.0)) * (0.55 + 0.45 * sin(TAU * (6.0 + 14.0 * x) * time)) * minf(1.0,x * 6.0) * 0.30
+			"pulse":
+				phase += TAU * lerpf(90.0,28.0,minf(1.0,x * 2.5)) / float(rate)
+				noise = lerpf(noise,randf_range(-1.0,1.0),0.4)
+				s = (sin(phase) * 0.8 + noise * 0.35 * pow(1.0 - x,3.0)) * pow(1.0 - x,1.6) * 0.75
+			"volley":
+				phase += TAU * lerpf(980.0,180.0,x) / float(rate)
+				s = (sin(phase) + 0.4 * sign(sin(phase * 0.5))) * pow(1.0 - x,1.5) * 0.28
+			"hit":
+				noise = lerpf(noise,randf_range(-1.0,1.0),0.7)
+				s = noise * pow(1.0 - x,6.0) * 0.5
+				for f in [660.0,990.0,1320.0,1760.0]:
+					s += sin(TAU * f * time) * pow(1.0 - x,2.2) * 0.12
+			"rumble":
+				phase += TAU * lerpf(70.0,34.0,x) / float(rate)
+				noise = lerpf(noise,randf_range(-1.0,1.0),0.15)
+				s = (sin(phase) * 0.6 + noise * 0.5 * (0.5 + 0.5 * sin(TAU * 9.0 * time))) * minf(1.0,x * 10.0) * pow(1.0 - x,0.7) * 0.6
+		mix[i] = s
+	return _mix_to_stream(mix,rate)
+
+func _play_boss_sfx(kind: String) -> void:
+	if not sound_on or not is_instance_valid(boss_player):
+		return
+	if not boss_sfx_cache.has(kind):
+		boss_sfx_cache[kind] = _make_boss_sfx(kind)
+	boss_player.stream = boss_sfx_cache[kind]
+	boss_player.volume_db = linear_to_db(maxf(0.001,master_volume))
+	boss_player.play()
 
 func _apply_audio_settings() -> void:
 	if is_instance_valid(music_player):
@@ -706,7 +834,19 @@ func _complete_level() -> void:
 	run_score += collected * 100 + lives * 150 + maxi(0,1000-int(level_time*5.0)) + level_stars * 250
 	unlocked_level = mini(LEVELS.size()-1,maxi(unlocked_level,level_index+1))
 	_save_game()
-	_begin_dialogue("r%d_outro" % level_index,"level_complete")
+	_begin_dialogue("r%d_outro" % level_index,"warp")
+
+func _start_warp() -> void:
+	warp_t = 0.0
+	warp_go = false
+	warp_stars = level_stars
+	warp_summary = "%s complete   %s   Score %d" % [String(LEVELS[level_index]["name"]).capitalize(),"*".repeat(level_stars),run_score]
+	joystick_touch = -1
+	touch_vector = Vector2.ZERO
+	dash_timer = 0.0
+	state = "warp"
+	_play_sfx("beacon")
+	_spawn_ring(player_pos,Color("#bfe9ff"),160.0,0.8)
 
 func _calculate_stars() -> int:
 	var stars := 1
@@ -832,9 +972,15 @@ func _end_dialogue() -> void:
 	if dlg_next_state == "outro":
 		_start_cutscene("outro")
 		return
+	if dlg_next_state == "warp":
+		_start_warp()
+		return
 	state = dlg_next_state
 	if state == "playing" and is_boss:
 		hazard_invulnerability = maxf(hazard_invulnerability,1.5)
+	if state == "playing" and warp_summary != "":
+		_say(warp_summary,3.2)
+		warp_summary = ""
 	if state == "playing" and message_timer <= 0.0 and level_index != 0:
 		_say("The lantern remembers the way.",1.6)
 
@@ -851,6 +997,15 @@ func _process(delta: float) -> void:
 	ambient_phase += delta
 	_update_particles(delta)
 	_update_juice(delta)
+	if state == "warp":
+		warp_t += delta
+		if not warp_go:
+			warp_t = minf(warp_t,WARP_HOLD)
+		if warp_t >= WARP_TIME:
+			var summary := warp_summary
+			_advance_level()
+			warp_summary = summary
+			fade_alpha = 1.0
 	if state == "dialogue":
 		dlg_chars += delta * 60.0
 	elif state == "cutscene":
@@ -1115,6 +1270,7 @@ func _update_guardian(delta: float) -> void:
 				boss_step = "charge"
 				guardian_warning_timer = float(BOSS_CHARGE_TIME[phase])
 				guardian_attack_radius = float(BOSS_PULSE_RADIUS[phase])
+				_play_boss_sfx("charge")
 				_say("The Guardian is charging a light pulse! Move away!",1.0)
 		"charge":
 			guardian_warning_timer -= delta
@@ -1128,6 +1284,7 @@ func _update_guardian(delta: float) -> void:
 				_spawn_ring(guardian_pos,Color("#c78be8"),guardian_attack_radius,0.5)
 				_spawn_burst(guardian_pos,Color("#c78be8"),28)
 				_shake(5.0,0.3)
+				_play_boss_sfx("pulse")
 				if player_pos.distance_to(guardian_pos) < guardian_attack_radius:
 					_hit_hazard()
 		"stunned":
@@ -1150,6 +1307,7 @@ func _strike_guardian() -> void:
 	_spawn_ring(guardian_pos,Color("#f4c96b"),130.0,0.7)
 	_spawn_burst(guardian_pos,Color("#f4c96b"),24)
 	_play_sfx("beacon")
+	_play_boss_sfx("hit")
 	if guardian_health <= 0 and not boss_corrupted:
 		_corrupt_guardian()
 		_play_cry("scream")
@@ -1180,7 +1338,12 @@ func _corrupt_guardian() -> void:
 	lives = mini(MAX_LIVES,lives + 1)
 	lantern_energy = MAX_LANTERN_ENERGY
 	hazard_invulnerability = 2.0
-	music_player.pitch_scale = 0.55
+	_play_boss_sfx("rumble")
+	music_player.stop()
+	_set_music_track("boss2")
+	music_player.pitch_scale = 1.0
+	if music_on:
+		music_player.play()
 	_shake(12.0,0.9)
 	_spawn_ring(guardian_pos,Color("#e0485f"),260.0,1.0)
 	_spawn_burst(guardian_pos,Color("#8a1f3a"),50)
@@ -1258,7 +1421,7 @@ func _fire_bolts() -> void:
 		var offset := float(guardian_pattern) * 0.4
 		for k in range(12):
 			bolts.append({"pos": origin, "vel": Vector2.from_angle(offset + TAU * float(k) / 12.0) * 170.0, "life": 6.0})
-	_play_sfx("damage")
+	_play_boss_sfx("volley")
 
 func _update_bolts(delta: float) -> void:
 	for i in range(bolts.size() - 1, -1, -1):
@@ -1505,6 +1668,9 @@ func _input(event: InputEvent) -> void:
 		if event.keycode == KEY_F11 or (event.keycode == KEY_ENTER and event.alt_pressed):
 			_toggle_fullscreen()
 			return
+		if state == "warp":
+			_warp_advance()
+			return
 		if state == "cutscene":
 			if event.keycode == KEY_ESCAPE:
 				_end_cutscene()
@@ -1572,7 +1738,18 @@ func _touch_direction(point: Vector2) -> Vector2:
 	if v.length() < 18.0: return Vector2.ZERO
 	return v.normalized()
 
+# First press skips the animation to the title card; the card then waits until the player presses again.
+func _warp_advance() -> void:
+	if warp_t < WARP_HOLD - 0.05:
+		warp_t = WARP_HOLD
+	elif not warp_go:
+		warp_go = true
+		warp_t = WARP_TIME - 0.35
+
 func _handle_ui_click(point: Vector2) -> bool:
+	if state == "warp":
+		_warp_advance()
+		return true
 	if state == "dialogue":
 		if Rect2(buttons["skip_dialogue"]).has_point(point):
 			_play_sfx("click"); _end_dialogue()
@@ -1657,6 +1834,7 @@ func _draw() -> void:
 			_draw_hud()
 			if state == "dialogue": _draw_dialogue()
 			elif state == "paused": _draw_pause()
+			elif state == "warp": _draw_warp()
 			elif state == "level_complete": _draw_level_complete()
 			elif state == "game_over": _draw_game_over()
 			elif state == "victory": _draw_victory()
@@ -1831,8 +2009,8 @@ func _guide_goal() -> void:
 	for i in range(3):
 		UIArt.lantern(self,Vector2(246.0 + float(i) * 34.0,486),true,animation_time,1.0,UIArt.HP)
 	UIArt.wrapped(self,"You have 3 lantern lives. A hit sends you back to your checkpoint.",Vector2(340,472),700,14,UIArt.TEXT,0,2)
-	UIArt.bar(self,Rect2(232,512,150,12),0.7,UIArt.GOLD)
-	UIArt.wrapped(self,"Lantern energy slowly fades. Dashing spends it, motes refill it. Run dry and you lose a life.",Vector2(396,508),660,14,UIArt.TEXT,0,2)
+	UIArt.bar(self,Rect2(232,512,150,12),0.7,Color("#e04545"))
+	UIArt.wrapped(self,"Your red HP bar is lantern energy. It slowly fades. Dashing spends it, motes refill it. Run dry and you lose a life.",Vector2(396,508),660,14,UIArt.TEXT,0,2)
 	UIArt.text(self,"Stars: finish with 2+ lives and some energy left, and under the par time, for 3.",Vector2(232,552),13,Color("#b9d7df"),0,false,false)
 
 func _guide_controls() -> void:
@@ -2160,27 +2338,28 @@ func _draw_hud() -> void:
 	draw_rect(Rect2(0,101,1280,2),Color(accent,0.12))
 	draw_rect(Rect2(0,103,1280,2),Color(accent,0.60))
 
-	# Left card: motes, lives, energy.
-	UIArt.box(self,Rect2(18,9,300,88),"panel")
-	UIArt.mote(self,Vector2(42,30),7.0)
-	UIArt.text(self,"GUARDIAN SEALS" if is_boss else "LIGHT MOTES",Vector2(58,35),12,UIArt.MUTED,0,true,false)
-	UIArt.text(self,"%d / 3" % (3-guardian_health) if is_boss else "%d / %d" % [collected,total_motes],Vector2(300,39),22,UIArt.GOLD,2,true)
+	# Left card: motes, lives, dash, and the big red health bar (lantern energy).
+	UIArt.box(self,Rect2(14,6,332,92),"panel")
+	UIArt.mote(self,Vector2(36,24),7.0)
+	UIArt.text(self,"GUARDIAN SEALS" if is_boss else "LIGHT MOTES",Vector2(52,29),12,UIArt.MUTED,0,true,false)
+	UIArt.text(self,"%d / 3" % (3-guardian_health) if is_boss else "%d / %d" % [collected,total_motes],Vector2(334,32),22,UIArt.GOLD,2,true)
 	for i in range(maxi(3,lives)):
-		UIArt.lantern(self,Vector2(42.0+float(i)*26.0,56),i < lives,animation_time,0.8,UIArt.HP)
+		UIArt.lantern(self,Vector2(36.0+float(i)*26.0,50),i < lives,animation_time,0.8,UIArt.HP)
 	var dash_ready := dash_cooldown <= 0.0 and lantern_energy > DASH_COST
-	UIArt.text(self,"DASH",Vector2(134,61),11,Color("#9fdcf5") if dash_ready else UIArt.MUTED,0,true,false)
-	UIArt.bar(self,Rect2(170,50,128,12),1.0 - dash_cooldown / DASH_COOLDOWN,Color("#9fdcf5") if dash_ready else Color("#4b6b80"))
+	UIArt.text(self,"DASH",Vector2(132,54),11,Color("#9fdcf5") if dash_ready else UIArt.MUTED,0,true,false)
+	UIArt.bar(self,Rect2(168,44,166,12),1.0 - dash_cooldown / DASH_COOLDOWN,Color("#9fdcf5") if dash_ready else Color("#4b6b80"))
 	var low := lantern_energy <= 30.0
 	var pulse := 0.5+0.5*sin(animation_time*8.0)
-	var ecol := UIArt.DANGER.lerp(Color("#ffc2bb"),pulse) if low else Color("#f4c96b")
-	UIArt.mote(self,Vector2(42,81),5.0,ecol)
-	UIArt.bar(self,Rect2(58,73,190,16),lantern_energy/MAX_LANTERN_ENERGY,ecol)
-	UIArt.text(self,"%d%%" % int(lantern_energy),Vector2(300,86),13,ecol,2,true,false)
+	var hp_col := Color("#b52626").lerp(Color("#ff5a50"),pulse) if low else Color("#e04545")
+	var hp_rect := Rect2(46,62,288,28)
+	_draw_heart(Vector2(30,76),9.0 + (pulse * 1.5 if low else 0.0),hp_col)
+	UIArt.bar(self,hp_rect,lantern_energy/MAX_LANTERN_ENERGY,hp_col)
+	UIArt.text(self,"HP  %d%%" % int(lantern_energy),hp_rect.position + Vector2(hp_rect.size.x * 0.5,19),14,Color("#fff4f2"),1,true,true)
 
 	# Center: region title, goal, flavour.
 	var goal := String(data["goal"])
 	UIArt.text(self,String(data["name"]),Vector2(640,40),24,Color("#f1f5f8"),1,true)
-	UIArt.text(self,goal,Vector2(640,66),UIArt.fit_size(goal,660,15,11),Color("#d3e0e8"),1)
+	UIArt.text(self,goal,Vector2(640,66),UIArt.fit_size(goal,560,15,10),Color("#d3e0e8"),1)
 	UIArt.text(self,String(data["subtitle"]),Vector2(640,89),12,UIArt.MUTED,1,false,false)
 
 	# Right: actions + run status.
@@ -2428,3 +2607,42 @@ func _draw_cutscene() -> void:
 	for i in range(count):
 		draw_circle(Vector2(1180.0 + float(i) * 16.0,40),4.0,UIArt.GOLD if i == cut_panel else Color(1,1,1,0.25))
 	UIArt.text(self,"SPACE / click: next     ESC: skip",Vector2(1240,704),12,Color(1,1,1,0.45),2,false,false)
+
+
+func _draw_heart(c: Vector2,r: float,col: Color) -> void:
+	draw_circle(c + Vector2(-r * 0.5,-r * 0.25),r * 0.58,col)
+	draw_circle(c + Vector2(r * 0.5,-r * 0.25),r * 0.58,col)
+	draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 1.04,-r * 0.05),c + Vector2(r * 1.04,-r * 0.05),c + Vector2(0,r * 1.05)]),col)
+	draw_circle(c + Vector2(-r * 0.55,-r * 0.4),r * 0.18,Color(1,1,1,0.55))
+
+
+func _draw_warp() -> void:
+	# Beam lifts the Keeper, the screen fades to black, a "NEXT STAGE" title card shows, then the next region fades in.
+	var k := clampf(warp_t / 1.0,0.0,1.0)
+	var col: Color = LEVELS[level_index]["accent"]
+	for i in range(3):
+		var f := fposmod(warp_t * 1.3 + float(i) * 0.33,1.0)
+		draw_arc(player_pos,200.0 * (1.0 - f) + 18.0,0,TAU,48,Color(col.lightened(0.4),0.55 * f),3.0)
+	var beam := 16.0 + k * 70.0
+	draw_rect(Rect2(player_pos.x - beam * 0.5,105,beam,player_pos.y - 105),Color(1,0.97,0.82,0.18 + 0.30 * k))
+	draw_rect(Rect2(player_pos.x - beam * 0.2,105,beam * 0.4,player_pos.y - 105),Color(1,1,1,0.45 * k))
+	draw_circle(player_pos,40.0 + 80.0 * k,Color(1,0.97,0.82,0.25 + 0.4 * k))
+	var black := clampf((warp_t - 0.8) / 0.7,0.0,1.0)
+	if black > 0.0:
+		draw_rect(Rect2(0,0,1280,720),Color(0,0,0,black))
+	# Completion banner over the fading world.
+	var a := clampf(warp_t / 0.4,0.0,1.0) * (1.0 - clampf((warp_t - 1.0) / 0.4,0.0,1.0))
+	if a > 0.0:
+		UIArt.text(self,"REGION %d COMPLETE" % (level_index + 1),Vector2(640,330),34,Color(UIArt.GOLD,a),1,true)
+		for i in range(3):
+			UIArt.star(self,Vector2(580.0 + float(i) * 60.0,382),20.0,i < warp_stars)
+	# Title card on black.
+	var card := clampf((warp_t - 1.4) / 0.4,0.0,1.0) * (1.0 - clampf((warp_t - (WARP_TIME - 0.35)) / 0.35,0.0,1.0))
+	if card > 0.0 and level_index + 1 < LEVELS.size():
+		var nxt: Dictionary = LEVELS[level_index + 1]
+		UIArt.text(self,"NEXT STAGE",Vector2(640,300),54,Color(UIArt.GOLD,card),1,true)
+		UIArt.text(self,"REGION %d  -  %s" % [level_index + 2,String(nxt["name"])],Vector2(640,356),26,Color(1,1,1,card),1,true)
+		UIArt.text(self,String(nxt["subtitle"]),Vector2(640,396),16,Color("#b8d2df",card),1,false,false)
+		if not warp_go and warp_t >= WARP_HOLD - 0.05:
+			var blink := 0.55 + 0.45 * sin(ambient_phase * 4.0)
+			UIArt.text(self,"Press any key or click to continue",Vector2(640,470),18,Color(1,1,1,blink * 0.9),1,true,false)
